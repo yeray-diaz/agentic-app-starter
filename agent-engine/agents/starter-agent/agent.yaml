@@ -1,0 +1,41 @@
+# Atlas Agent Engine workspace manifest for the Starter agent.
+name: starter-agent
+entrypoint: agent_starter_agent.main:app
+framework: langgraph
+features:
+  durable_workflow: true
+  # App-bound memory is off because FastAPI invokes with a service account and Agent Engine
+  # app-bound memory writes must match the executing principal (service accounts cannot act as
+  # another user). The project memory server stays enabled via ../../project-config.yaml and is
+  # used by FastAPI's hosted Memory SDK with explicit per-user scoping; FastAPI sends the
+  # retrieved memory context in the invoke payload (`memory_context`).
+  memory: false
+# Each active user session reserves one agent + tool sandbox until the idle TTL expires
+# (conversation state itself is durable in the checkpointer). Size for your expected concurrency.
+scaling:
+  replicas: 4
+  agent_idle_ttl_seconds: 300
+  tool_idle_ttl_seconds: 300
+# Tools call back to FastAPI over HTTPS with a short-lived per-invocation JWT; no DB or
+# FastAPI credentials live in the agent sandbox.
+sandboxes:
+  agent:
+    # Only the LLM connection secrets; do not inject project-level DB/memory secrets
+    # (MONGODB_URI, VOYAGE_API_KEY) into the agent sandbox.
+    secrets: ["LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"]
+    tools: []
+  tool:
+    secrets: []
+    tools: []
+version: 0.1.0
+network:
+  egress:
+    - fqdn: api.openai.com
+      ports: [443]
+    - fqdn: openrouter.ai
+      ports: [443]
+    # Replace with your deployment hostname (STARTER_DOMAIN) so tool callbacks can reach
+    # POST https://<domain>/api/agent/tool.
+    - fqdn: app.example.com
+      ports: [443]
+  egress_mode: allow_list

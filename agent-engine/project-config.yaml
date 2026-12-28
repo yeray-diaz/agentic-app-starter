@@ -1,0 +1,45 @@
+# Project-level memory configuration for the Starter agent (Atlas Agent Engine).
+# Apply with: agentengine memory configure && agentengine memory apply
+# All values are placeholders/defaults — no project ids or secrets live here (secrets are platform
+# secrets: VOYAGE_API_KEY, LLM_API_KEY, MONGODB_URI).
+memory:
+  log_level: info
+
+  # Voyage AI embeddings (required for Agent Engine memory). The key is a project secret, never here.
+  voyage:
+    model: "voyage-4-large"
+    dimension: 1024
+
+  short_term:
+    embed_on_write: false
+
+  # Background memory extraction uses the same LLM as the agent. Set LLM_BASE_URL / LLM_MODEL in
+  # the workspace secrets to switch providers (e.g. an OpenAI-compatible gateway).
+  extraction_llm:
+    provider: openai
+    model: "gpt-4o-mini"
+    base_url: "https://api.openai.com/v1"
+    api_key_secret: LLM_API_KEY
+    auth_header: authorization
+
+  background_extraction:
+    snapshot:
+      max_messages: 20
+      stale_minutes: 3
+      embed_stm_before_promotion: true
+      topic_shift_enabled: false
+      topic_shift_threshold: 0.35
+      delete_promoted: false
+      ttl_days: 30
+
+  extraction:
+    enabled:
+      - semantic
+      - episodic
+      - taxonomic
+      - preferences
+      - procedural
+
+  capacity:
+    min_replicas: 1
+    max_replicas: 1

@@ -1,0 +1,94 @@
+name: uptime
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: starter-uptime
+  cancel-in-progress: true
+
+jobs:
+  public-health:
+    name: public health + security headers
+    runs-on: ubuntu-latest
+    env:
+      # Set the repository variable APP_URL to your deployment (e.g. https://app.example.com).
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      - name: Skip when APP_URL is not configured
+        if: vars.APP_URL == ''
+        run: echo "::notice title=Uptime check skipped::Set the repository variable APP_URL to enable public health checks."
+      - name: Check public endpoints + admin/API protections
+        if: vars.APP_URL != ''
+        run: |
+          set -euo pipefail
+          BASE="${APP_URL%/}"
+          ready="$(curl -fsS --max-time 15 --retry 3 --retry-delay 5 --retry-all-errors "$BASE/api/ready")"
+          echo "ready: $ready"
+          [[ "$ready" == *'"ok":true'* ]]
+          health="$(curl -fsS --max-time 15 "$BASE/api/health")"
+          echo "health: $health"
+          [[ "$health" == *'"authRequired":true'* ]]
+          for path in / /login /privacy /terms /admin; do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$BASE$path")"
+            echo "$path -> $code"
+            [ "$code" = "200" ]
+          done
+          landing="$(curl -fsS --max-time 15 "$BASE/")"
+          grep -q "Ship your next agentic app on solid plumbing" <<<"$landing"
+          for path in /api/admin/overview /api/admin/users /api/items; do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$BASE$path")"
+            echo "$path (anonymous) -> $code"
+            [ "$code" = "401" ] || [ "$code" = "403" ]
+          done
+          headers="$(curl -sSI --max-time 15 "$BASE/")"
+          grep -qi '^content-security-policy:' <<<"$headers"
+          grep -qi '^permissions-policy:' <<<"$headers"
+          grep -qi '^strict-transport-security:' <<<"$headers"
+          echo "✓ public health OK"
+
+  backup-freshness:
+    name: encrypted backup freshness + disk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check latest encrypted backup is recent and disk has room
+        env:
+          DROPLET_HOST: ${{ secrets.DROPLET_HOST }}
+          DROPLET_USER: ${{ secrets.DROPLET_USER }}
+          DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
+          DROPLET_KNOWN_HOSTS: ${{ secrets.DROPLET_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DROPLET_HOST" ] || [ -z "$DROPLET_SSH_KEY" ]; then
+            echo "Deploy secrets not set — skipping backup check"
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DROPLET_SSH_KEY" > ~/.ssh/starter_deploy
+          chmod 600 ~/.ssh/starter_deploy
+          if [ -n "$DROPLET_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$DROPLET_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -H "$DROPLET_HOST" > ~/.ssh/known_hosts 2>/dev/null
+          fi
+          ssh -i ~/.ssh/starter_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "${DROPLET_USER:-root}@${DROPLET_HOST}" '
+            set -euo pipefail
+            latest="$(ls -1t /var/backups/agentic-app-starter/starter-mongo-* /var/backups/agentic-app-starter/starter-data-* 2>/dev/null | head -1 || true)"
+            [ -n "$latest" ] || { echo "No backup archives found"; exit 1; }
+            age=$(( $(date +%s) - $(stat -c %Y "$latest") ))
+            size=$(stat -c %s "$latest")
+            echo "latest backup: $(basename "$latest") | age_hours=$((age/3600)) | size_bytes=$size"
+            [ "$age" -lt 108000 ] || { echo "Latest backup is older than 30 hours"; exit 1; }
+            [ "$size" -gt 0 ] || { echo "Latest backup is empty"; exit 1; }
+            case "$latest" in
+              *.age) echo "✓ backup is encrypted (age)";;
+              *) echo "✗ latest backup is not encrypted — set BACKUP_AGE_RECIPIENT in .backup-env"; exit 1;;
+            esac
+            df -P / | awk "NR==2 { if (\$5+0 > 85) { print \"disk usage high: \" \$5; exit 1 } }"
+            echo "✓ backup freshness OK"
+          '

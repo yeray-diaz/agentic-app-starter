@@ -1,0 +1,371 @@
+name: ci-cd
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Existing image tag (commit SHA) to deploy without rebuilding; leave empty to build + deploy this ref'
+        required: false
+        default: ''
+
+# Least privilege by default; jobs opt into what they need.
+permissions:
+  contents: read
+
+# PR runs cancel each other; main runs queue so a deploy is never cancelled mid-flight.
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # ---------------------------------------------------------------- CI
+  backend:
+    name: backend tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt mongomock==4.3.0
+      - run: cd backend && python -m pytest -q
+      - name: Evals harness + Agent Engine offline tests
+        run: python -m pytest -q evals/test_runner.py agent-engine/tests
+      - name: Secret / identifier scan
+        run: python scripts/verify-no-secrets.py
+
+  frontend:
+    name: frontend tests + build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: cd frontend && npm ci && npm test && npm run build
+
+  e2e:
+    name: e2e smoke (Playwright)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    env:
+      E2E_ADMIN_EMAIL: e2e-admin@example.com
+      E2E_REQUIRE_ADMIN: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: pip install -r backend/requirements.txt
+      - run: cd frontend && npm ci && npx playwright install --with-deps chromium
+      - name: Start backend + frontend and run the Playwright smoke suite
+        run: |
+          (cd backend && STARTER_DATA_DIR=/tmp/starter-e2e-data STARTER_OAUTH_DEV=1 STARTER_APP_URL=http://localhost:5173 STARTER_ADMIN_EMAILS=e2e-admin@example.com nohup python -m uvicorn app.main:app --port 8000 --host 127.0.0.1 > /tmp/backend.log 2>&1 &)
+          (cd frontend && nohup npm run dev > /tmp/frontend.log 2>&1 &)
+          for _ in $(seq 1 60); do curl -sf http://127.0.0.1:8000/api/health >/dev/null && curl -sf http://localhost:5173/ >/dev/null && break; sleep 1; done
+          node e2e/smoke.mjs
+      - name: Server logs on failure
+        if: failure()
+        run: tail -80 /tmp/backend.log /tmp/frontend.log || true
+
+  mongo-integration:
+    name: real MongoDB integration (replica set)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt mongomock==4.3.0
+      - name: Start single-node MongoDB replica set
+        run: |
+          docker run -d --name mongo -p 27017:27017 mongo:7 mongod --replSet rs0 --bind_ip_all
+          for _ in $(seq 1 30); do
+            if [ "$(docker exec mongo mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok' 2>/dev/null)" = "1" ]; then break; fi
+            sleep 1
+          done
+          docker exec mongo mongosh --quiet --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "127.0.0.1:27017" }] })'
+          for _ in $(seq 1 30); do
+            if [ "$(docker exec mongo mongosh --quiet --eval 'db.hello().isWritablePrimary' 2>/dev/null)" = "true" ]; then break; fi
+            sleep 1
+          done
+          test "$(docker exec mongo mongosh --quiet --eval 'db.hello().isWritablePrimary')" = "true"
+      - name: Full backend suite against real MongoDB (incl. transactions)
+        env:
+          MONGODB_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true
+          STARTER_TEST_MONGO: '1'
+          MONGODB_DB: starter_unit_test
+        run: cd backend && python -m pytest -q
+
+  compose-smoke:
+    name: production compose smoke (Caddy → backend + frontend)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build + start the three-container stack
+        run: |
+          cat > .env <<'EOF'
+          STARTER_DOMAIN=:80
+          STARTER_APP_URL=http://localhost
+          STARTER_REQUIRE_AUTH=1
+          STARTER_HTTP_PORT=18080
+          STARTER_HTTPS_PORT=18443
+          EOF
+          docker compose up -d --build
+          BASE=http://127.0.0.1:18080
+          for _ in $(seq 1 90); do curl -sf "$BASE/api/health" >/dev/null 2>&1 && break; sleep 1; done
+          HEALTH="$(curl -sf "$BASE/api/health")"
+          READY="$(curl -sf "$BASE/api/ready")"
+          echo "health: $HEALTH"
+          echo "ready:  $READY"
+          [[ "$HEALTH" == *'"authRequired":true'* ]]
+          [[ "$READY" == *'"ok":true'* ]]
+          for path in / /login /privacy /terms /admin; do
+            test "$(curl -s -o /dev/null -w '%{http_code}' "$BASE$path")" = "200"
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/items")" = "401"
+          curl -sSI "$BASE/" | grep -qi '^content-security-policy:'
+          docker compose ps --format 'table {{.Service}}\t{{.Status}}'
+      - name: Authenticated API smoke through Caddy
+        run: |
+          python3 - <<'PY'
+          import json, urllib.error, urllib.request, uuid
+
+          BASE = "http://127.0.0.1:18080"
+
+          def call(method, path, body=None, token=None):
+              headers = {"content-type": "application/json"}
+              if token:
+                  headers["authorization"] = "Bearer " + token
+              data = json.dumps(body).encode() if body is not None else None
+              req = urllib.request.Request(BASE + path, method=method, data=data, headers=headers)
+              with urllib.request.urlopen(req, timeout=15) as res:
+                  return res.status, json.loads(res.read() or b"{}")
+
+          email = f"ci-{uuid.uuid4().hex[:8]}@example.com"
+          pw = "ci-compose-pass-123"
+          st, reg = call("POST", "/api/auth/register", {"email": email, "password": pw, "name": "CI", "timezone": "UTC"})
+          assert st == 201, st
+          token = reg["token"]
+          st, items = call("GET", "/api/items", token=token)
+          assert st == 200 and items == [], items
+          st, item = call("POST", "/api/items", {"title": "CI item", "priority": 1}, token=token)
+          assert st == 201 and item["title"] == "CI item", item
+          st, updated = call("PUT", f"/api/items/{item['id']}", {"status": "done"}, token=token)
+          assert updated["status"] == "done" and updated["completedAt"], updated
+          st, settings = call("GET", "/api/settings", token=token)
+          assert settings["onboarded"] is False, settings
+          st, settings = call("PUT", "/api/settings", {"name": "CI", "timezone": "UTC"}, token=token)
+          assert settings["onboarded"] is True
+          st, exported = call("GET", "/api/export", token=token)
+          assert "items" in exported["collections"] and "users" not in exported["collections"], exported["collections"].keys()
+          st, events = call("GET", "/api/events", token=token)
+          assert {"ItemCreated", "ItemCompleted"} <= {e["type"] for e in events}
+          st, _ = call("POST", "/api/analytics/events", {"events": [{"name": "pageview", "path": "/"}, {"name": "nope"}]})
+          assert st == 200
+          st, reset = call("POST", "/api/reset", {"keepSettings": True}, token=token)
+          assert reset["ok"] is True and reset["removed"] >= 3, reset
+          st, items = call("GET", "/api/items", token=token)
+          assert items == [], items
+          st, _ = call("DELETE", "/api/auth/me", {"password": pw}, token=token)
+          assert st == 200
+          try:
+              call("GET", "/api/items", token=token)
+              raise AssertionError("expected 401 after account deletion")
+          except urllib.error.HTTPError as exc:
+              assert exc.code == 401
+          print("compose smoke ✓ register → items CRUD → events → analytics → settings → export → reset → delete")
+          PY
+      - name: Logs + teardown
+        if: always()
+        run: |
+          docker compose logs --tail=80 || true
+          docker compose down -v
+
+  # ---------------------------------------------------------------- build images → GHCR
+  images:
+    name: build + push images (GHCR)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend, e2e, mongo-integration, compose-smoke]
+    # Only main pushes and manual runs without image_tag build new images; PRs never publish.
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.image_tag == '')
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Compute image prefix (GHCR requires lowercase)
+        run: echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/agentic-app-starter" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build + push backend image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-backend:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}-backend:latest
+          cache-from: type=gha,scope=starter-backend
+          cache-to: type=gha,mode=max,scope=starter-backend
+      - name: Build + push frontend image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-frontend:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}-frontend:latest
+          cache-from: type=gha,scope=starter-frontend
+          cache-to: type=gha,mode=max,scope=starter-frontend
+      - name: Build + push caddy image (rate-limit plugin)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ./deploy/caddy
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-caddy:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}-caddy:latest
+          cache-from: type=gha,scope=starter-caddy
+          cache-to: type=gha,mode=max,scope=starter-caddy
+
+  # ---------------------------------------------------------------- CD → DigitalOcean Droplet
+  deploy:
+    name: deploy → DigitalOcean Droplet
+    runs-on: ubuntu-latest
+    needs: [backend, frontend, e2e, images, mongo-integration, compose-smoke]
+    # always() lets a manual run with image_tag skip the images job and still deploy that tag.
+    if: |
+      always() &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      needs.backend.result == 'success' &&
+      needs.frontend.result == 'success' &&
+      needs.e2e.result == 'success' &&
+      needs.mongo-integration.result == 'success' &&
+      needs.compose-smoke.result == 'success' &&
+      (needs.images.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.image_tag != ''))
+    concurrency:
+      group: starter-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DROPLET_HOST: ${{ secrets.DROPLET_HOST }}
+      DROPLET_USER: ${{ secrets.DROPLET_USER }}
+      DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
+      DROPLET_KNOWN_HOSTS: ${{ secrets.DROPLET_KNOWN_HOSTS }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check deployment secrets
+        id: preflight
+        run: |
+          if [ -n "$DROPLET_HOST" ] && [ -n "$DROPLET_SSH_KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Deploy skipped"
+              echo "Set repository secrets \`DROPLET_HOST\` and \`DROPLET_SSH_KEY\` (optional \`DROPLET_USER\`, default \`root\`) to enable deployment."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=Deploy skipped::DROPLET_HOST / DROPLET_SSH_KEY secrets are not set."
+          fi
+
+      - name: Compute image prefix + tag
+        if: steps.preflight.outputs.configured == 'true'
+        run: |
+          echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/agentic-app-starter" >> "$GITHUB_ENV"
+          TAG="${{ inputs.image_tag }}"
+          echo "IMAGE_TAG=${TAG:-${GITHUB_SHA}}" >> "$GITHUB_ENV"
+
+      - name: Set up SSH to the Droplet
+        if: steps.preflight.outputs.configured == 'true'
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DROPLET_SSH_KEY" > ~/.ssh/starter_deploy
+          chmod 600 ~/.ssh/starter_deploy
+          if [ -n "$DROPLET_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$DROPLET_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -H "$DROPLET_HOST" > ~/.ssh/known_hosts 2>/dev/null
+          fi
+          cat > ~/.ssh/config <<EOF
+          Host starter-droplet
+            HostName ${DROPLET_HOST}
+            User ${DROPLET_USER:-root}
+            IdentityFile ~/.ssh/starter_deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 15
+            ConnectTimeout 15
+          EOF
+          chmod 600 ~/.ssh/config
+          ssh starter-droplet 'echo "SSH to Droplet OK: $(hostname)"'
+
+      - name: Sync compose + Caddy config to Droplet
+        if: steps.preflight.outputs.configured == 'true'
+        run: |
+          ssh starter-droplet 'test -f /opt/agentic-app-starter/.env || { echo "Missing /opt/agentic-app-starter/.env on the Droplet — run scripts/deploy-droplet.sh once and fill it in."; exit 1; }'
+          rsync -azR -e ssh compose.yaml deploy/Caddyfile scripts/remote-up.sh scripts/analytics-report.sh scripts/backup-data.sh scripts/restore-mongo.sh scripts/restore-data.sh starter-droplet:/opt/agentic-app-starter/
+
+      - name: Log in to GHCR on Droplet
+        if: steps.preflight.outputs.configured == 'true'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | ssh starter-droplet "docker login ghcr.io -u '${{ github.actor }}' --password-stdin"
+
+      - name: Pull images and restart stack
+        if: steps.preflight.outputs.configured == 'true'
+        run: |
+          # Image tags are expanded on the runner on purpose and passed to the remote shell.
+          # shellcheck disable=SC2029
+          ssh starter-droplet "BACKEND_IMAGE='${IMAGE_PREFIX}-backend:${IMAGE_TAG}' FRONTEND_IMAGE='${IMAGE_PREFIX}-frontend:${IMAGE_TAG}' CADDY_IMAGE='${IMAGE_PREFIX}-caddy:${IMAGE_TAG}' bash /opt/agentic-app-starter/scripts/remote-up.sh"
+
+      - name: Verify public HTTPS readiness
+        if: steps.preflight.outputs.configured == 'true'
+        run: |
+          DOMAIN="$(ssh starter-droplet "grep -E '^STARTER_DOMAIN=' /opt/agentic-app-starter/.env | head -1 | cut -d= -f2- | tr -d '\r'")"
+          if [ -z "$DOMAIN" ] || [ "$DOMAIN" = ":80" ] || [ "$DOMAIN" = "app.example.com" ]; then
+            echo "No public domain configured (STARTER_DOMAIN=${DOMAIN:-unset}) — skipping public check."
+            exit 0
+          fi
+          for _ in $(seq 1 12); do
+            if curl -fsS --max-time 8 "https://${DOMAIN}/api/ready"; then
+              echo
+              echo "public readiness OK: https://${DOMAIN}/api/ready"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "public readiness check failed for https://${DOMAIN}/api/ready" >&2
+          exit 1
+
+      - name: Log out of GHCR on Droplet
+        if: always() && steps.preflight.outputs.configured == 'true'
+        run: ssh starter-droplet 'docker logout ghcr.io >/dev/null 2>&1 || true'
+
+      - name: Deploy summary
+        if: steps.preflight.outputs.configured == 'true'
+        run: |
+          {
+            echo "### Deployed to production"
+            echo "- Backend image: \`${IMAGE_PREFIX}-backend:${IMAGE_TAG}\`"
+            echo "- Frontend image: \`${IMAGE_PREFIX}-frontend:${IMAGE_TAG}\`"
+            echo "- Host: \`${DROPLET_HOST}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

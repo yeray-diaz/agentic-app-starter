@@ -1,0 +1,60 @@
+# Production stack for a DigitalOcean Droplet (or any Docker host):
+#   caddy (80/443, automatic HTTPS) → /api/*  → backend  (FastAPI, internal :8000, /data volume)
+#                                    → /*      → frontend (TanStack Start/Nitro, internal :3000)
+#
+#   cp .env.example .env   # edit domain, auth mode, OAuth keys… (only backend receives it)
+#   docker compose up -d --build
+
+name: agentic-app-starter
+
+services:
+  backend:
+    build:
+      context: ./backend
+    image: ${BACKEND_IMAGE:-agentic-app-starter-backend:latest}
+    restart: unless-stopped
+    # Secrets (OAuth, database URI, agent credentials) go to the backend only — the frontend never sees them.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      STARTER_DATA_DIR: /data
+      STARTER_APP_URL: ${STARTER_APP_URL:-http://localhost:8080}
+    volumes:
+      - starter_data:/data
+    expose:
+      - "8000"
+
+  frontend:
+    build:
+      context: ./frontend
+    image: ${FRONTEND_IMAGE:-agentic-app-starter-frontend:latest}
+    restart: unless-stopped
+    expose:
+      - "3000"
+
+  caddy:
+    build:
+      context: ./deploy/caddy
+    image: ${CADDY_IMAGE:-agentic-app-starter-caddy:latest}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    environment:
+      STARTER_DOMAIN: ${STARTER_DOMAIN:-localhost}
+    ports:
+      - "${STARTER_HTTP_PORT:-80}:80"
+      - "${STARTER_HTTPS_PORT:-443}:443"
+      - "${STARTER_HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  starter_data:
+  caddy_data:
+  caddy_config:

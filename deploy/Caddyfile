@@ -1,0 +1,98 @@
+# Caddy in front of the Starter containers (same-origin reverse proxy).
+# Production: STARTER_DOMAIN=app.example.com (A/AAAA record → Droplet IP) → automatic HTTPS.
+# Local compose check: STARTER_DOMAIN=:80 → plain HTTP on port 80.
+#
+# Uses the caddy-ratelimit plugin (see deploy/caddy/Dockerfile) for edge rate limiting before
+# requests reach the app containers. The app keeps its own per-account/token limits too.
+{$STARTER_DOMAIN:localhost} {
+	encode zstd gzip
+
+	rate_limit {
+		# Hard ceiling per client IP across the whole site (pages, assets, API).
+		zone edge_ip {
+			key {remote_host}
+			events 1800
+			window 1m
+			ipv6_prefix 64
+		}
+		# Credential endpoints: blunt brute-force / signup floods at the edge.
+		zone auth_ip {
+			match {
+				path /api/auth/login /api/auth/register
+			}
+			key {remote_host}
+			events 30
+			window 5m
+			ipv6_prefix 64
+		}
+		zone oauth_ip {
+			match {
+				path /api/auth/oauth/*
+			}
+			key {remote_host}
+			events 80
+			window 5m
+			ipv6_prefix 64
+		}
+		# Public first-party analytics ingestion.
+		zone analytics_ip {
+			match {
+				path /api/analytics/events
+			}
+			key {remote_host}
+			events 180
+			window 1m
+			ipv6_prefix 64
+		}
+		# General API ceiling per client IP (the backend also limits per token/account).
+		zone api_ip {
+			match {
+				path /api/*
+			}
+			key {remote_host}
+			events 1200
+			window 1m
+			ipv6_prefix 64
+		}
+	}
+
+	# API → FastAPI container (uvicorn trusts proxy headers on the private compose network)
+	handle /api/* {
+		reverse_proxy backend:8000 {
+			header_up Host {host}
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Everything else (SSR pages, assets, PWA) → TanStack Start / Nitro container
+	handle {
+		reverse_proxy frontend:3000 {
+			header_up Host {host}
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Nitro already marks content-hashed /assets/* immutable; short cache for stable icons and
+	# revalidate the service worker, manifest, robots + sitemap so updates roll out promptly.
+	@images path /icon-*.png /apple-touch-icon.png /favicon.svg
+	header @images Cache-Control "public, max-age=604800"
+	@revalidate path /sw.js /sw-register.js /manifest.webmanifest /robots.txt /sitemap.xml
+	header @revalidate Cache-Control "public, max-age=0, must-revalidate"
+
+	header {
+		-Server
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Permitted-Cross-Domain-Policies "none"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		Permissions-Policy "accelerometer=(), autoplay=(), browsing-topics=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), usb=()"
+		# TanStack Start hydration emits inline scripts; fetch directives stay locked to self and
+		# inline event-handler attributes are blocked (`script-src-attr 'none'`).
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; media-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+	}
+}

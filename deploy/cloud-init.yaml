@@ -1,0 +1,74 @@
+#cloud-config
+# DigitalOcean Droplet bootstrap (Ubuntu 24.04). Paste as "User data" when creating the Droplet,
+# or pass with: doctl compute droplet create … --user-data-file deploy/cloud-init.yaml
+#
+# Sets up: 2 GB swap (1 GB Droplets need it for image builds), Docker, key-only SSH,
+# UFW (22/80/443 only), unattended security updates, and /opt/agentic-app-starter for the app.
+
+package_update: true
+package_upgrade: false
+
+packages:
+  - ca-certificates
+  - curl
+  - fail2ban
+  - rsync
+  - ufw
+  - unattended-upgrades
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/99-starter.conf
+    permissions: '0644'
+    content: |
+      PasswordAuthentication no
+      PermitRootLogin prohibit-password
+  - path: /etc/docker/daemon.json
+    permissions: '0644'
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": { "max-size": "10m", "max-file": "3" }
+      }
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    permissions: '0644'
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+  # Nightly local backup of the data volume (kept 14 days, root-only). Optional offsite copy:
+  # install rclone and put BACKUP_RCLONE_REMOTE=... in /opt/agentic-app-starter/.backup-env.
+  - path: /etc/cron.d/starter-backup
+    permissions: '0644'
+    content: |
+      SHELL=/bin/sh
+      PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      15 3 * * * root cd /opt/agentic-app-starter && ./scripts/backup-data.sh >> /var/log/starter-backup.log 2>&1
+  - path: /etc/logrotate.d/starter-backup
+    permissions: '0644'
+    content: |
+      /var/log/starter-backup.log {
+        weekly
+        rotate 4
+        compress
+        missingok
+        notifempty
+      }
+
+runcmd:
+  # --- 2 GB swap (helps the first Docker build on a 1 GB Droplet) ---
+  - [ sh, -c, "if [ ! -f /swapfile ]; then fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048; chmod 600 /swapfile; mkswap /swapfile; swapon /swapfile; fi" ]
+  - [ sh, -c, "grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab" ]
+  # --- Docker Engine + compose plugin (official convenience script) ---
+  - [ sh, -c, "command -v docker >/dev/null 2>&1 || curl -fsSL https://get.docker.com | sh" ]
+  - [ systemctl, enable, --now, docker ]
+  # --- firewall: SSH + HTTP/HTTPS only ---
+  - [ ufw, default, deny, incoming ]
+  - [ ufw, default, allow, outgoing ]
+  - [ ufw, allow, 22/tcp ]
+  - [ ufw, allow, 80/tcp ]
+  - [ ufw, allow, 443/tcp ]
+  - [ ufw, allow, 443/udp ]
+  - [ ufw, --force, enable ]
+  - [ systemctl, enable, --now, fail2ban ]
+  # --- app directory (populated by scripts/deploy-droplet.sh; .env stays server-side) ---
+  - [ mkdir, -p, /opt/agentic-app-starter ]
+  - [ sh, -c, "echo 'agentic-app-starter droplet provisioned' > /opt/agentic-app-starter/.provisioned" ]

@@ -1,0 +1,252 @@
+import type { ZodType } from 'zod'
+import { getToken } from './token'
+import {
+  AgentChatSchema,
+  AgentHistorySchema,
+  AgentInsightSchema,
+  AgentSnapshotSchema,
+  AgentStatusSchema,
+  AgentSummarySchema,
+  AuthMeSchema,
+  AuthSessionSchema,
+  CalendarConnectSchema,
+  CalendarStatusSchema,
+  ItemSchema,
+  OAuthProvidersSchema,
+  OkSchema,
+  PasswordChangedSchema,
+  PushPrefsSchema,
+  PushSubscriptionsOutSchema,
+  PushTestOutSchema,
+  SettingsSchema,
+} from './schemas'
+
+const BASE = ''
+
+async function errorDetail(res: Response): Promise<string> {
+  const text = await res.text()
+  let detail = text
+  try {
+    const j = JSON.parse(text)
+    if (typeof j.detail === 'string') detail = j.detail
+    else if (Array.isArray(j.detail) && j.detail[0]?.msg) detail = `${j.detail[0].loc?.slice(-1)?.[0] ?? ''}: ${j.detail[0].msg}`
+  } catch {
+    /* keep raw text */
+  }
+  return `${res.status}: ${detail}`
+}
+
+async function req<T>(path: string, init?: RequestInit, schema?: ZodType): Promise<T> {
+  const token = getToken()
+  const res = await fetch(BASE + path, {
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    ...init,
+  })
+  if (!res.ok) throw new Error(await errorDetail(res))
+  const data = await res.json()
+  if (!schema) return data as T
+  const parsed = schema.safeParse(data)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    throw new Error(`API contract mismatch at ${path}: ${issue?.path.join('.') || '(root)'} — ${issue?.message ?? 'invalid shape'}`)
+  }
+  return parsed.data as T
+}
+
+const list = <T extends ZodType>(item: T) => item.array() as unknown as ZodType
+
+/** Authenticated binary download (exports carry the bearer token, unlike a plain <a href>). */
+async function reqBlob(path: string): Promise<Blob> {
+  const token = getToken()
+  const res = await fetch(BASE + path, { headers: token ? { authorization: `Bearer ${token}` } : {} })
+  if (!res.ok) throw new Error(await errorDetail(res))
+  return res.blob()
+}
+
+// ---------------------------------------------------------------- types
+
+export type Settings = { name: string; timezone: string; stored?: boolean; onboarded?: boolean }
+export type Item = {
+  id: string
+  title: string
+  notes: string
+  status: 'open' | 'done'
+  dueDate?: string | null
+  priority: number
+  createdAt?: string | null
+  updatedAt?: string | null
+  completedAt?: string | null
+}
+export type CalendarEvent = { id: string; title: string; date: string; start: string; end: string; allDay: boolean }
+export type CalendarStatus = { provider: string; configured: boolean; connected: boolean; lastSyncedAt?: string | null; events: CalendarEvent[]; syncError?: string }
+export type PushPrefs = { configured: boolean; publicKey: string | null; enabled: boolean; time: string; timezone: string; subscriptions: number }
+
+export type AuthUser = { id: string; email: string; name: string; hasPassword?: boolean; providers?: string[] }
+export type AuthSession = { token: string; user: AuthUser }
+export type SessionInfo = { authenticated: boolean; mode: string; required: boolean; user: AuthUser | null; isAdmin?: boolean }
+export type OAuthProviderInfo = { id: string; label: string; configured?: boolean; dev: boolean; enabled: boolean }
+export type OAuthProvidersInfo = { providers: OAuthProviderInfo[]; devMode: boolean }
+
+export type AgentChat = { reply: string; mode?: string }
+export type AgentMessage = { role: string; text: string; ts?: string; id?: string }
+export type AgentStatus = { mode: string; model: string | null; name?: string; notes?: number }
+export type AgentInsight = {
+  surface: string
+  surfaceLabel: string
+  title: string
+  message: string
+  tone: string
+  chips: { label: string; prompt: string }[]
+  generatedAt: string
+}
+export type AgentSummary = { headline: string; body: string; highlights: string[]; generatedAt: string }
+export type AgentSnapshot = {
+  today?: string
+  hour?: number
+  profile?: { name?: string; timezone?: string }
+  items?: { stats: { total: number; open: number; done: number; overdue: number; dueToday: number }; rows: unknown[] }
+}
+
+export type AdminOverview = {
+  storage: string
+  schemaVersion: number
+  authRequired: boolean
+  analyticsRetentionDays: number
+  counts: Record<string, number>
+  generatedAt: string
+  appUrl: string
+}
+
+export type AdminUser = {
+  id: string
+  email: string
+  name: string
+  providers: string[]
+  hasPassword: boolean
+  emailVerified: boolean
+  createdAt: string
+  onboarded: boolean
+  timezone: string
+  items: number
+  sessions: number
+}
+
+export type AdminEvent = {
+  id: string
+  type: string
+  at: string
+  userId?: string | null
+  userEmail?: string
+  actor?: string
+  requestId?: string
+  payload?: unknown
+}
+
+export type AdminToolCall = {
+  id: string
+  tool: string
+  at: string
+  userId?: string | null
+  userEmail?: string
+  ok: boolean
+  result?: string
+  error?: string
+  args?: unknown
+  actor?: string
+  requestId?: string
+}
+
+export type AdminAnalytics = {
+  ok: boolean
+  days: number
+  from: string
+  to: string
+  generatedAt: string
+  retentionDays: number
+  totals: { pageviews: number; events: number; visitors: number; signedInEvents: number }
+  daily: { date: string; pageviews: number; events: number; visitors: number }[]
+  pages: { path: string; pageviews: number; visitors: number }[]
+  referrers: { host: string; pageviews: number }[]
+  eventCounts: Record<string, number>
+  breakdowns: Record<string, Record<string, Record<string, number>>>
+}
+
+// ---------------------------------------------------------------- client
+
+export const api = {
+  // ---- auth ----
+  authMe: () => req<SessionInfo>('/api/auth/me', undefined, AuthMeSchema),
+  authRegister: (body: { email: string; password: string; name?: string; timezone?: string }) =>
+    req<AuthSession>('/api/auth/register', { method: 'POST', body: JSON.stringify(body) }, AuthSessionSchema),
+  authLogin: (body: { email: string; password: string }) => req<AuthSession>('/api/auth/login', { method: 'POST', body: JSON.stringify(body) }, AuthSessionSchema),
+  authLogout: () => req('/api/auth/logout', { method: 'POST' }, OkSchema),
+  authProviders: () => req<OAuthProvidersInfo>('/api/auth/providers', undefined, OAuthProvidersSchema),
+  oauthStartUrl: (provider: string) => `/api/auth/oauth/${encodeURIComponent(provider)}/start`,
+  changePassword: (currentPassword: string, newPassword: string) =>
+    req<{ ok?: boolean; token: string }>('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }, PasswordChangedSchema),
+  deleteAccount: (password = '') => req('/api/auth/me', { method: 'DELETE', body: JSON.stringify({ password }) }, OkSchema),
+
+  // ---- settings + maintenance ----
+  settings: () => req<Settings>('/api/settings', undefined, SettingsSchema),
+  saveSettings: (s: { name: string; timezone: string }) => req<Settings>('/api/settings', { method: 'PUT', body: JSON.stringify(s) }, SettingsSchema),
+  resetData: (keepSettings = true) => req<{ ok: boolean; removed: number }>('/api/reset', { method: 'POST', body: JSON.stringify({ keepSettings }) }, OkSchema),
+  exportData: () => reqBlob('/api/export'),
+
+  // ---- example domain: items ----
+  items: (status?: 'open' | 'done') => req<Item[]>(status ? `/api/items?status=${status}` : '/api/items', undefined, list(ItemSchema)),
+  item: (id: string) => req<Item>(`/api/items/${encodeURIComponent(id)}`, undefined, ItemSchema),
+  createItem: (body: { title: string; notes?: string; dueDate?: string | null; priority?: number }) =>
+    req<Item>('/api/items', { method: 'POST', body: JSON.stringify(body) }, ItemSchema),
+  updateItem: (id: string, body: Partial<Pick<Item, 'title' | 'notes' | 'status' | 'dueDate' | 'priority'>>) =>
+    req<Item>(`/api/items/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }, ItemSchema),
+  deleteItem: (id: string) => req(`/api/items/${encodeURIComponent(id)}`, { method: 'DELETE' }, OkSchema),
+
+  // ---- push reminders ----
+  pushPrefs: () => req<PushPrefs>('/api/push/prefs', undefined, PushPrefsSchema),
+  savePushPrefs: (body: { enabled: boolean; time: string }) => req<PushPrefs>('/api/push/prefs', { method: 'PUT', body: JSON.stringify(body) }, PushPrefsSchema),
+  savePushSubscription: (sub: { endpoint: string; keys: { p256dh: string; auth: string }; expirationTime?: number | null }) =>
+    req<{ ok: boolean; subscriptions: number }>('/api/push/subscriptions', { method: 'POST', body: JSON.stringify(sub) }, PushSubscriptionsOutSchema),
+  deletePushSubscription: (endpoint: string) =>
+    req<{ ok: boolean; subscriptions: number }>('/api/push/subscriptions', { method: 'DELETE', body: JSON.stringify({ endpoint }) }, PushSubscriptionsOutSchema),
+  testPush: () => req<{ ok: boolean; sent: number; failed: number; removed: number }>('/api/push/test', { method: 'POST' }, PushTestOutSchema),
+
+  // ---- Google Calendar (read-only) ----
+  calendarStatus: () => req<CalendarStatus>('/api/calendar/status', undefined, CalendarStatusSchema),
+  calendarConnectUrl: () => req<{ url: string }>('/api/calendar/google/connect-url', { method: 'POST' }, CalendarConnectSchema),
+  calendarSync: () => req<CalendarStatus>('/api/calendar/sync', { method: 'POST' }, CalendarStatusSchema),
+  calendarDisconnect: () => req<CalendarStatus>('/api/calendar/disconnect', { method: 'POST' }, CalendarStatusSchema),
+
+  // ---- agent ----
+  agentChat: (message: string, insightContext?: string) =>
+    req<AgentChat>('/api/agent/chat', { method: 'POST', body: JSON.stringify(insightContext ? { message, insightContext } : { message }) }, AgentChatSchema),
+  agentSummary: () => req<AgentSummary>('/api/agent/summary', { method: 'POST' }, AgentSummarySchema),
+  agentInsight: (surface: string, entityId?: string, date?: string) => {
+    const params = new URLSearchParams({ surface })
+    if (entityId) params.set('entityId', entityId)
+    if (date) params.set('date', date)
+    return req<AgentInsight>(`/api/agent/insight?${params.toString()}`, undefined, AgentInsightSchema)
+  },
+  agentHistory: () => req<AgentMessage[]>('/api/agent/history', undefined, AgentHistorySchema),
+  agentClear: () => req('/api/agent/history', { method: 'DELETE' }, OkSchema),
+  agentStatus: () => req<AgentStatus>('/api/agent/status', undefined, AgentStatusSchema),
+  agentSnapshot: () => req<AgentSnapshot>('/api/agent/snapshot', undefined, AgentSnapshotSchema),
+
+  // ---- admin ----
+  adminOverview: () => req<AdminOverview>('/api/admin/overview'),
+  adminUsers: () => req<{ total: number; users: AdminUser[] }>('/api/admin/users'),
+  adminEvents: (opts: { limit?: number; type?: string } = {}) => {
+    const params = new URLSearchParams()
+    if (opts.limit) params.set('limit', String(opts.limit))
+    if (opts.type) params.set('type', opts.type)
+    const qs = params.toString()
+    return req<{ total: number; allTotal: number; types: string[]; events: AdminEvent[] }>(`/api/admin/events${qs ? `?${qs}` : ''}`)
+  },
+  adminAnalytics: (days = 7) => req<AdminAnalytics>(`/api/admin/analytics?days=${days}`),
+  adminToolCalls: (opts: { limit?: number; tool?: string } = {}) => {
+    const params = new URLSearchParams()
+    if (opts.limit) params.set('limit', String(opts.limit))
+    if (opts.tool) params.set('tool', opts.tool)
+    const qs = params.toString()
+    return req<{ total: number; allTotal: number; tools: string[]; calls: AdminToolCall[] }>(`/api/admin/tool-calls${qs ? `?${qs}` : ''}`)
+  },
+}

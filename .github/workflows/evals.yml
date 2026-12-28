@@ -1,0 +1,62 @@
+name: evals
+
+on:
+  schedule:
+    - cron: '15 6 * * 1' # Mondays 06:15 UTC
+  workflow_dispatch:
+    inputs:
+      group:
+        description: 'Optional group filter (tools,memory,safety,quality,insight)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: starter-evals
+  cancel-in-progress: true
+
+jobs:
+  agent-evals:
+    name: live agent evals
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Set the repository variable EVAL_BASE_URL to your deployment (e.g. https://app.example.com)
+      # to enable the live run. Without it, only the offline dataset validation runs.
+      EVAL_BASE_URL: ${{ vars.EVAL_BASE_URL }}
+      EVAL_GROUP: ${{ inputs.group }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Validate eval cases + agent tool schemas offline
+        run: python -m pytest -q evals/test_runner.py agent-engine/tests
+      - name: Run live evals against the deployed agent
+        if: vars.EVAL_BASE_URL != ''
+        run: |
+          set -euo pipefail
+          BASE="${EVAL_BASE_URL:?EVAL_BASE_URL is required}"
+          args=(--base-url "$BASE" --json-out eval-report.json --md-out eval-report.md --verbose)
+          if [ -n "${EVAL_GROUP:-}" ]; then args+=(--group "$EVAL_GROUP"); fi
+          if [ -n "${OPENROUTER_API_KEY:-}" ]; then args+=(--judge); fi
+          python3 evals/run.py "${args[@]}"
+      - name: Notice when EVAL_BASE_URL is not configured
+        if: vars.EVAL_BASE_URL == ''
+        run: echo "::notice title=Live evals skipped::Set the repository variable EVAL_BASE_URL to enable the live eval run." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload eval report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: eval-report
+          path: |
+            eval-report.json
+            eval-report.md
+          if-no-files-found: ignore
+      - name: Write job summary
+        if: always()
+        run: |
+          if [ -f eval-report.md ]; then cat eval-report.md >> "$GITHUB_STEP_SUMMARY"; fi
