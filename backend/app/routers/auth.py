@@ -1,21 +1,22 @@
-"""Email/password + OAuth authentication routes."""
+"""Email/password authentication routes (+ optional OAuth sign-in)."""
 
 from __future__ import annotations
 
 import logging
-import urllib.parse
+import urllib.parse  # scaffold:oauth
 
 from fastapi import APIRouter, Body, Depends, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse  # scaffold:oauth
 from pydantic import BaseModel
 
-from ..admin_access import is_admin_email
+from ..admin_access import is_admin_email  # scaffold:admin
 from ..config import DEFAULT_TIMEZONE
-from ..dependencies import AuthUseCasesDep, OAuthUseCasesDep, OptionalPrincipalDep, PrincipalDep, SessionDep, require_principal
+from ..dependencies import AuthUseCasesDep, OptionalPrincipalDep, PrincipalDep, SessionDep, require_principal
+from ..dependencies import OAuthUseCasesDep  # scaffold:oauth
 from ..errors import ValidationError
 from ..models import OkResponse
 from ..services import auth as auth_service
-from ..services.oauth import OAuthError
+from ..services.oauth import OAuthError  # scaffold:oauth
 
 log = logging.getLogger("starter.auth")
 
@@ -48,6 +49,7 @@ def _token_from(request: Request) -> str:
     return auth[7:] if auth.lower().startswith("bearer ") else request.headers.get("x-api-key", "")
 
 
+# scaffold:oauth:start
 def _base(request: Request) -> str:
     return str(request.base_url).rstrip("/")
 
@@ -57,6 +59,7 @@ async def _form(request: Request) -> dict[str, str]:
     raw = (await request.body()).decode("utf-8", errors="replace")
     parsed = urllib.parse.parse_qs(raw, keep_blank_values=True)
     return {k: v[0] for k, v in parsed.items() if v}
+# scaffold:oauth:end
 
 
 # ---------------------------------------------------------------- email + password
@@ -85,7 +88,7 @@ def me(principal: OptionalPrincipalDep) -> dict:
         "mode": principal.mode,
         "required": auth_service.auth_required(),
         "user": principal.user,
-        "isAdmin": bool(principal.mode == "session" and principal.user and is_admin_email(principal.user.get("email"))),
+        "isAdmin": bool(principal.mode == "session" and principal.user and is_admin_email(principal.user.get("email"))),  # scaffold:admin
     }
 
 
@@ -103,6 +106,7 @@ def delete_me(principal: PrincipalDep, auth: AuthUseCasesDep, body: PasswordIn |
     return {"ok": True}
 
 
+# scaffold:oauth:start
 # ---------------------------------------------------------------- social sign-in
 
 
@@ -126,6 +130,7 @@ def oauth_start(provider: str, request: Request, oauth: OAuthUseCasesDep) -> Red
 def _finish_oauth(oauth: OAuthUseCasesDep, request: Request, provider: str, code: str, state: str, user_json=None, error: str = "") -> RedirectResponse:
     base = _base(request)
     fallback = oauth.resolve_frontend_origin(base)
+    # scaffold:calendar:start
     if provider == "google" and state and oauth.state_intent(state) == "calendar":
         origin = oauth.origin_for_state(state) or fallback
         if error:
@@ -138,6 +143,7 @@ def _finish_oauth(oauth: OAuthUseCasesDep, request: Request, provider: str, code
             log.exception("unexpected Google Calendar callback failure")
             target = oauth.calendar_error_redirect(origin, "failed")
         return RedirectResponse(target, status_code=303)
+    # scaffold:calendar:end
     if error:
         # User denied consent / provider errored before issuing a code.
         return RedirectResponse(oauth.cancel(provider, state, fallback), status_code=303)
@@ -203,3 +209,4 @@ async def oauth_dev_complete(provider: str, request: Request, oauth: OAuthUseCas
 def oauth_dev_cancel(provider: str, request: Request, oauth: OAuthUseCasesDep, state: str = "") -> RedirectResponse:
     fallback = oauth.resolve_frontend_origin(_base(request))
     return RedirectResponse(oauth.cancel(provider, state, fallback), status_code=303)
+# scaffold:oauth:end

@@ -15,7 +15,7 @@ from ..clock import Clock
 from ..db import COLLECTIONS
 from ..migrations import current_version
 from ..repository import Repo
-from .analytics import AnalyticsUseCases, retention_days
+from .analytics import AnalyticsUseCases, retention_days  # scaffold:analytics
 from .auth import auth_required
 
 
@@ -34,7 +34,7 @@ class AdminUseCases:
             "storage": "mongo" if self.repo.mongo else "json",
             "schemaVersion": current_version(self.repo),
             "authRequired": auth_required(),
-            "analyticsRetentionDays": retention_days(),
+            "analyticsRetentionDays": retention_days(),  # scaffold:analytics
             "counts": counts,
             "generatedAt": _iso_now(self.clock, self.repo),
             "appUrl": os.environ.get("STARTER_APP_URL", ""),
@@ -95,6 +95,7 @@ class AdminUseCases:
             )
         return {"total": len(rows), "allTotal": len(all_rows), "types": types, "events": events}
 
+    # scaffold:agent:start
     def tool_calls(self, limit: int = 100, tool: str = "") -> dict[str, Any]:
         limit = max(1, min(500, int(limit)))
         emails = {u.get("id"): u.get("email", "") for u in self.repo.list_global("users")}
@@ -121,6 +122,9 @@ class AdminUseCases:
                 }
             )
         return {"total": len(rows), "allTotal": len(all_rows), "tools": tools, "calls": calls}
+    # scaffold:agent:end
 
+    # scaffold:analytics:start
     def analytics(self, days: int = 7) -> dict[str, Any]:
         return AnalyticsUseCases(self.repo, self.clock).summary(days)
+    # scaffold:analytics:end

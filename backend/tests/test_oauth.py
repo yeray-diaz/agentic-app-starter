@@ -188,6 +188,7 @@ def test_oauth_rejects_unverified_missing_email_and_closed_registration(monkeypa
     assert exc.value.code == "failed"
 
 
+# scaffold:calendar:start
 def test_calendar_connect_url_uses_google_client_and_marks_intent(client, monkeypatch, register_user):
     user = register_user()
     h = {"Authorization": f"Bearer {user['token']}"}
@@ -214,6 +215,7 @@ def test_calendar_requires_signed_in_account(client, monkeypatch):
     res = client.post("/api/calendar/google/connect-url")
     assert res.status_code == 400
     assert "Sign in" in res.json()["detail"]
+# scaffold:calendar:end
 
 
 def test_dev_oauth_refuses_to_start_with_auth_required(monkeypatch):

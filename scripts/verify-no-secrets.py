@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "__pycache__", ".pytest_cache", ".output", ".nitro", ".tanstack", ".agentengine", "data", "reports", "dist", "test-results"}
-SKIP_FILES = {".DS_Store", "package-lock.json", "verify-no-secrets.py"}
+SKIP_FILES = {".DS_Store", "package-lock.json", "verify-no-secrets.py", ".copier-answers.yml"}
 ALLOWED_EMAIL_DOMAINS = {"example.com", "example.org", "users.noreply.github.com", "github.com"}
 # Source-app identifiers that must never leak into the starter.
 DENY_LITERALS = [

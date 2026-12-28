@@ -5,7 +5,6 @@ Routers declare these with `Depends(...)` instead of relying on auth middleware 
   binds the tenant context (`userId` + auth mode) for the whole request.
 - `optional_principal` does the same without enforcing auth (`GET /api/auth/me`).
 - `require_session` narrows to account sessions only.
-- `require_admin` narrows to sessions whose email is in the admin allowlist.
 - `get_repo` / `get_clock` come from `app.state`, so tests and deployments can override them
   through `app.dependency_overrides` or app wiring.
 """
@@ -20,18 +19,18 @@ from typing import Annotated, Any, AsyncIterator
 
 from fastapi import Depends, Request
 
-from .admin_access import is_admin_email
+from .admin_access import is_admin_email  # scaffold:admin
 from .clock import Clock, clock as default_clock
 from .errors import Forbidden, Unauthorized
 from .repository import Repo, repo as default_repo, reset_current_repo, set_current_repo
-from .services.admin import AdminUseCases
-from .services.agent.use_cases import AgentUseCases
-from .services.analytics import AnalyticsUseCases
+from .services.admin import AdminUseCases  # scaffold:admin
+from .services.agent.use_cases import AgentUseCases  # scaffold:agent
+from .services.analytics import AnalyticsUseCases  # scaffold:analytics
 from .services.auth import AuthUseCases
 from .services.event_log import EventLogUseCases
 from .services.items import ItemUseCases
 from .services.maintenance import MaintenanceUseCases
-from .services.oauth import OAuthUseCases
+from .services.oauth import OAuthUseCases  # scaffold:oauth
 from .services.settings import SettingsUseCases
 from .tenancy import LOCAL_USER, reset_auth_mode, reset_user_id, set_auth_mode, set_user_id
 
@@ -131,11 +130,13 @@ def require_session(principal: Annotated[Principal, Depends(require_principal)])
     return principal
 
 
+# scaffold:admin:start
 def require_admin(principal: Annotated[Principal, Depends(require_principal)]) -> Principal:
     """Owner-only: a real session whose email matches the admin allowlist."""
     if principal.mode == "session" and principal.user and is_admin_email(principal.user.get("email")):
         return principal
     raise Forbidden("Admin access only")
+# scaffold:admin:end
 
 
 RepoDep = Annotated[Repo, Depends(get_repo)]
@@ -159,16 +160,22 @@ def get_auth_use_cases(store: RepoDep) -> AuthUseCases:
     return AuthUseCases(store)
 
 
+# scaffold:analytics:start
 def get_analytics_use_cases(store: RepoDep, clk: ClockDep) -> AnalyticsUseCases:
     return AnalyticsUseCases(store, clk)
+# scaffold:analytics:end
 
 
+# scaffold:admin:start
 def get_admin_use_cases(store: RepoDep, clk: ClockDep) -> AdminUseCases:
     return AdminUseCases(store, clk)
+# scaffold:admin:end
 
 
+# scaffold:oauth:start
 def get_oauth_use_cases(store: RepoDep) -> OAuthUseCases:
     return OAuthUseCases(store)
+# scaffold:oauth:end
 
 
 def get_items_use_cases(store: RepoDep, clk: ClockDep) -> ItemUseCases:
@@ -187,16 +194,18 @@ def get_event_log_use_cases(store: RepoDep) -> EventLogUseCases:
     return EventLogUseCases(store)
 
 
+# scaffold:agent:start
 def get_agent_use_cases(store: RepoDep, clk: ClockDep) -> AgentUseCases:
     return AgentUseCases(store, clk)
+# scaffold:agent:end
 
 
 AuthUseCasesDep = Annotated[AuthUseCases, Depends(get_auth_use_cases)]
-AnalyticsUseCasesDep = Annotated[AnalyticsUseCases, Depends(get_analytics_use_cases)]
-AdminUseCasesDep = Annotated[AdminUseCases, Depends(get_admin_use_cases)]
-OAuthUseCasesDep = Annotated[OAuthUseCases, Depends(get_oauth_use_cases)]
+AnalyticsUseCasesDep = Annotated[AnalyticsUseCases, Depends(get_analytics_use_cases)]  # scaffold:analytics
+AdminUseCasesDep = Annotated[AdminUseCases, Depends(get_admin_use_cases)]  # scaffold:admin
+OAuthUseCasesDep = Annotated[OAuthUseCases, Depends(get_oauth_use_cases)]  # scaffold:oauth
 ItemUseCasesDep = Annotated[ItemUseCases, Depends(get_items_use_cases)]
 SettingsUseCasesDep = Annotated[SettingsUseCases, Depends(get_settings_use_cases)]
 MaintenanceUseCasesDep = Annotated[MaintenanceUseCases, Depends(get_maintenance_use_cases)]
 EventLogUseCasesDep = Annotated[EventLogUseCases, Depends(get_event_log_use_cases)]
-AgentUseCasesDep = Annotated[AgentUseCases, Depends(get_agent_use_cases)]
+AgentUseCasesDep = Annotated[AgentUseCases, Depends(get_agent_use_cases)]  # scaffold:agent

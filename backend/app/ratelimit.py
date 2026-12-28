@@ -8,11 +8,11 @@ at the edge (Caddy plugin / Cloudflare).
 Env:
   STARTER_RATE_LIMIT=0               disable entirely (tests, benchmarks)
   STARTER_RATE_LIMIT_AUTH=20         per 5 min, per IP   (/api/auth/login, /register)
-  STARTER_RATE_LIMIT_OAUTH=40        per 5 min, per IP   (/api/auth/oauth/*)
-  STARTER_RATE_LIMIT_AGENT=30        per min, per user/IP (/api/agent/chat, /summary, /insight)
+  STARTER_RATE_LIMIT_OAUTH=40        per 5 min, per IP   (/api/auth/oauth/*)  # scaffold:oauth
+  STARTER_RATE_LIMIT_AGENT=30        per min, per user/IP (/api/agent/chat, /summary, /insight)  # scaffold:agent
   STARTER_RATE_LIMIT_API=600         per min, per user/IP (everything else under /api/)
-  STARTER_RATE_LIMIT_ANALYTICS=120   per min, per IP   (/api/analytics/events)
-  STARTER_RATE_LIMIT_AGENT_TOOL=600  per min, per IP   (/api/agent/tool callbacks)
+  STARTER_RATE_LIMIT_ANALYTICS=120   per min, per IP   (/api/analytics/events)  # scaffold:analytics
+  STARTER_RATE_LIMIT_AGENT_TOOL=600  per min, per IP   (/api/agent/tool callbacks)  # scaffold:agent
 """
 
 from __future__ import annotations
@@ -42,12 +42,18 @@ def classify(method: str, path: str) -> tuple[str, int, int]:
         return "auth", _env_int("STARTER_RATE_LIMIT_AUTH", 20), 300
     if path.startswith("/api/auth/oauth/"):
         return "oauth", _env_int("STARTER_RATE_LIMIT_OAUTH", 40), 300
+    # scaffold:agent:start
     if path in ("/api/agent/chat", "/api/agent/summary", "/api/agent/insight"):
         return "agent", _env_int("STARTER_RATE_LIMIT_AGENT", 30), 60
+    # scaffold:agent:end
+    # scaffold:analytics:start
     if path == "/api/analytics/events":
         return "analytics", _env_int("STARTER_RATE_LIMIT_ANALYTICS", 120), 60
+    # scaffold:analytics:end
+    # scaffold:agent:start
     if path == "/api/agent/tool":
         return "agent_tool", _env_int("STARTER_RATE_LIMIT_AGENT_TOOL", 600), 60
+    # scaffold:agent:end
     return "api", _env_int("STARTER_RATE_LIMIT_API", 600), 60
 
 

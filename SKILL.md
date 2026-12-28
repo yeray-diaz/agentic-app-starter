@@ -8,6 +8,20 @@ description: Scaffold a new production-grade agentic full-stack app from the age
 This skill turns the `agentic-app-starter` repository into a **new, renamed, production-ready
 application**. It is command-oriented: run the commands, keep the tests green, never commit secrets.
 
+**Fast path:** Phases 0–2 (copy, rename, prune unused integrations) are implemented by
+`scripts/scaffold.py` and the Copier template, so you run one command instead of editing files by hand:
+
+```sh
+./scripts/scaffold.sh --name "Acme" --slug acme --domain app.acme.example --dest ../acme \
+    --remove calendar,push,agent,admin,analytics,oauth --git-init \
+    --git-name "Your Name" --git-email "you@users.noreply.github.com"
+cd ../acme && ./scripts/check.sh
+# or, for an update path: copier copy --trust /path/to/agentic-app-starter ../acme
+```
+
+Then continue with Phase 3+ for your domain, secrets, OAuth, Agent Engine, deploy and evals. The
+manual notes in Phases 0–2 below explain what the script changes and how to extend the markers.
+
 ## When to use
 
 - "Create a new app from the starter called **Acme**…"
@@ -30,8 +44,11 @@ values to put where; do not request them in chat.
 
 ## Golden rules
 
-- **Copy first.** Never edit the starter repository while scaffolding a new app. Copy it to the
-  destination directory, then work there.
+- **Work on a copy, never in the starter repo.** Use `./scripts/scaffold.sh --dest <dir>` (or
+  `copier copy <starter> <dir>`). Both copy, rename and prune in one deterministic step; Copier also
+  saves answers in `.copier-answers.yml` so `copier update --trust` can pull starter improvements later.
+- **Trust the leftover report.** The scaffold script prints `leftovers: none` when every starter
+  placeholder was renamed; if anything is listed, fix it before continuing.
 - **No secrets in git.** Only placeholder values in `.env.example` files. Real `.env`, keys and state
   stay on the server / in the secret manager. Run `./scripts/verify-no-secrets.sh` before every commit.
 - **Public git identity.** Configure local `user.name` / `user.email` only (e.g. the user's GitHub
@@ -43,38 +60,59 @@ values to put where; do not request them in chat.
   is fine; running `provision-droplet.sh`, `deploy-droplet.sh`, `agentengine deploy`, `gh repo create`
   or any paid API requires the user's go-ahead.
 
-## Phase 0 — Prepare the new repository
+## Phase 0–2 — Copy, rename and prune (run the script)
 
 ```sh
-SRC=/path/to/agentic-app-starter          # this repo
-DEST=../acme                              # destination (empty or new)
-SLUG=acme; NAME=Acme; PREFIX=ACME         # chosen names
-
-mkdir -p "$DEST"
-rsync -a \
-  --exclude '.git/' --exclude '**/node_modules/' --exclude '**/.venv/' --exclude '**/__pycache__/' \
-  --exclude 'frontend/.output/' --exclude 'frontend/.nitro/' --exclude 'frontend/.tanstack/' \
-  --exclude 'backend/data/' --exclude 'backend/.pytest_cache/' --exclude 'agent-engine/**/.agentengine/' \
-  --exclude 'evals/reports/' --exclude '.env' --exclude '**/.env' --exclude '.DS_Store' \
-  "$SRC"/ "$DEST"/
-cd "$DEST"
-git init -b main
-git config user.name "<GitHub display name>"
-git config user.email "<id>@users.noreply.github.com"
+SRC=/path/to/agentic-app-starter          # this repo (or a Copier template URL)
+DEST=../acme                              # destination (new or empty)
+./scripts/scaffold.sh \
+  --name "Acme" --slug acme --domain app.acme.example \
+  --remove calendar,push,agent,admin,analytics,oauth \   # optional: keep only what you need (or "all")
+  --dest "$DEST" --git-init \
+  --git-name "Your GitHub Name" --git-email "<id>@users.noreply.github.com"
+cd "$DEST" && ./scripts/check.sh
 ```
 
-## Phase 1 — Rename & re-brand
+Or with Copier (recommended when you want `copier update` later):
 
-Decide and apply consistently (see [`docs/customization.md`](docs/customization.md) §1 for the file
-map):
+```sh
+pipx install copier        # or: uv tool install copier
+copier copy --trust "$SRC" "$DEST"     # answers: app_name, slug, prefix, package, domain, remove, git_init
+cd "$DEST" && ./scripts/check.sh
+```
+
+Options: `--prefix ACME_` (default derived from slug), `--package acme_tracker` (default slug with
+underscores), `--db-name acme_tracker`, `--domain app.acme.example` (default `app.<slug>.example`),
+`--remove` (comma-separated integrations or `all`; `oauth` also removes `calendar`).
+
+The script (also run as the Copier task, so both paths are identical):
+
+1. deletes starter-only tooling (`SKILL.md`, `skills/`, `copier.yml`, `scripts/scaffold.sh`,
+   `scripts/tests/`) and integration-owned files for each removed integration;
+2. strips every `scaffold:<integration>` marker (keeping code for kept integrations, dropping lines or
+   blocks for removed ones) from code, tests, e2e, workflows, env examples and the README;
+3. renames all placeholders (env prefix, slug, display name, Compose project/volume/images, Droplet
+   directory, backups, SSH alias, MongoDB database, browser storage keys, domain, logger names);
+4. optionally runs `git init -b main` with your local identity;
+5. reports any leftover starter placeholder (`leftovers: none` is required).
+
+The Agent Engine workspace uses generic names (`agents/app-agent`, module `agent_app`) and is never
+moved, so `copier update` can merge starter changes without stale paths.
+
+## Phase 1 (reference) — placeholder map & manual renames
+
+Use this if you rename something by hand (or audit what the script changed). Full file map:
+[`docs/customization.md`](docs/customization.md) §1.
 
 - Env prefix: `STARTER_` → `${PREFIX}_` (backend, tests, compose, Caddyfile, cloud-init, scripts,
   workflows, `frontend/vite.config.ts` `STARTER_API`, `.env.example`s, agent README, evals README, docs).
 - Product name: `agentic-app-starter` → `$SLUG`, `Starter` → `$NAME` (Brand, Landing, login, legal,
   manifest, sw, robots, sitemap, SEO/legal config, docs, tests, e2e).
-- Agent Engine workspace: `agent-engine/agents/starter-agent` → `agents/$SLUG-agent`, module
-  `agent_starter_agent` → `agent_${SLUG}_agent`, `pyproject.toml`, `agent.yaml`, offline tests,
-  evals schema path, `agent_sessions` id prefix (`st-` → e.g. `${SLUG}-`).
+- Agent Engine workspace: the template uses generic names (`agents/app-agent/`, module `agent_app`)
+  so nothing needs to move; keep them or optionally rename to `agents/$SLUG-agent` /
+  `agent_${SLUG}_agent` (update `pyproject.toml`, `agent.yaml`, `agent-engine/tests/test_offline.py`,
+  `evals/test_runner.py`). Optional: session id prefix in `backend/app/services/agent/memory.py`
+  (`st-` → e.g. `${SLUG}-`).
 - Compose: `name`, volume, image names; Droplet dir `/opt/$SLUG`; backup prefixes `$SLUG-` (scripts,
   cloud-init cron/logrotate, `verify-no-secrets.py` denylist if you add your own identifiers).
 - Frontend package name `$SLUG-frontend`; localStorage keys `starter:*` → `$SLUG:*` (keep the old
@@ -83,11 +121,11 @@ map):
   `backend/app/services/analytics.py` and `frontend/src/lib/analytics.ts` (offline test asserts they
   match) and the seeded e2e/CI checks that reference them (`item_created` etc. are fine to keep).
 
-Prefer a scripted replacement over hand edits, but **review the diff**:
+Review the diff after the script runs; for manual renames prefer scripted replacement:
 
 ```sh
 # Preview every occurrence first
-rg -n 'STARTER_|agentic-app-starter|starter-agent|Starter|starter:|starter-shell|st-' \
+rg -n 'STARTER_|agentic-app-starter|Starter|starter:|starter-shell|st-' \
   --glob '!frontend/package-lock.json' --glob '!**/node_modules/**' --glob '!docs/**' --glob '!SKILL.md' -l
 # Example (macOS): sed -i '' 's/STARTER_/ACME_/g' <files>   — repeat per pattern, then fix docs by hand
 ```
@@ -97,9 +135,11 @@ labels are fine to rename, but `start` / "getting started" must stay). After ren
 `rg -n 'STARTER_|agentic-app-starter' --glob '!**/node_modules/**' --glob '!frontend/package-lock.json'`
 and expect only intentional matches (e.g. this skill file if kept).
 
-## Phase 2 — Remove unused integrations
+## Phase 2 (reference) — removal map
 
-Follow the table in [`docs/customization.md`](docs/customization.md) §3. Summarised:
+`--remove` already does all of this. If you remove an integration by hand, follow the table in
+[`docs/customization.md`](docs/customization.md) §3 and delete the lines/blocks tagged with its
+`scaffold:<integration>` markers. Summarised:
 
 - **Calendar**: delete `services/google_calendar.py`, `routers/calendar.py`, calendar branches in
   `services/oauth.py` + `routers/auth.py` (`_finish_oauth`, `state_intent`), `services/crypto.py`,
@@ -180,7 +220,7 @@ Full details in [`skills/references/oauth-setup.md`](skills/references/oauth-set
 Full details in [`skills/references/agent-engine.md`](skills/references/agent-engine.md).
 
 ```sh
-cd agent-engine/agents/$SLUG-agent          # renamed from starter-agent
+cd agent-engine/agents/app-agent
 agentengine agent validate
 agentengine secret set LLM_API_KEY --scope workspace
 agentengine secret set LLM_BASE_URL --scope workspace      # e.g. https://api.openai.com/v1 or https://openrouter.ai/api/v1
@@ -267,6 +307,8 @@ deploy, Agent Engine deploy).
 ## Reference files
 
 - [`docs/customization.md`](docs/customization.md) — full rename map, domain replacement checklist, integration removal table.
+- [`scripts/scaffold.py`](scripts/scaffold.py) + `scripts/tests/` — the deterministic scaffold implementation, marker syntax and its offline test matrix.
+- `copier.yml` + `{{ _copier_conf.answers_file }}.jinja` — Copier template (copy/update) wrapping the same scaffold task.
 - [`skills/references/customization-checklist.md`](skills/references/customization-checklist.md) — tick-box rename/removal commands.
 - [`skills/references/oauth-setup.md`](skills/references/oauth-setup.md) — Google + Apple OAuth, redirect URIs, dev mode, troubleshooting.
 - [`skills/references/agent-engine.md`](skills/references/agent-engine.md) — Agent Engine deploy, secrets, payload contract, adding tools, memory.

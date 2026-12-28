@@ -28,12 +28,12 @@ afterEach(() => cleanup())
 describe('PushSettings', () => {
   it('explains when push is not configured and when the agent is unavailable', async () => {
     apiMock.pushPrefs.mockResolvedValue({ ...base, configured: false, publicKey: null })
-    apiMock.agentStatus.mockResolvedValue({ mode: 'unconfigured', model: null })
+    apiMock.agentStatus.mockResolvedValue({ mode: 'unconfigured', model: null }) // scaffold:agent
     render(<PushSettings />)
     await waitFor(() => expect(screen.getByText(/not configured on this server yet/i)).toBeTruthy())
-    expect(screen.getByText(/LLM not configured/i)).toBeTruthy()
+    expect(screen.getByText(/LLM not configured/i)).toBeTruthy() // scaffold:agent
     expect(screen.queryByRole('button', { name: /Enable reminder/i })).toBeNull()
-    expect(screen.getByText(/STARTER_AGENT_ENGINE_/)).toBeTruthy()
+    expect(screen.getByText(/STARTER_AGENT_ENGINE_/)).toBeTruthy() // scaffold:agent
   })
 
   it('reports unsupported browsers instead of failing when enabling a reminder', async () => {
@@ -52,7 +52,7 @@ describe('PushSettings', () => {
     render(<PushSettings />)
     expect(await screen.findByRole('button', { name: /Turn reminder off/i })).toBeTruthy()
     expect(screen.getByText(/1 browser subscribed/i)).toBeTruthy()
-    expect(screen.getByText(/LLM · test-model/i)).toBeTruthy()
+    expect(screen.getByText(/LLM · test-model/i)).toBeTruthy() // scaffold:agent
 
     fireEvent.change(screen.getByLabelText('Reminder time'), { target: { value: '18:00' } })
     fireEvent.click(screen.getByRole('button', { name: /Save time/i }))

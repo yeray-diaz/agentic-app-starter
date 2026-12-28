@@ -1,7 +1,8 @@
 # Customization guide
 
-The starter is meant to be copied and renamed. [`SKILL.md`](../SKILL.md) automates this checklist;
-this page explains each step and where the coupling points are.
+The starter is meant to be copied and renamed. In the starter repo, `./scripts/scaffold.sh --dest <dir>`
+(or `copier copy`) performs sections 1–3 automatically; this page explains what changes, where the
+coupling points are, and how to keep the template clean when you extend it.
 
 ## 1. Rename the app
 
@@ -13,17 +14,17 @@ Pick your app name (e.g. **Acme**), slug (`acme`), Python package (`acme`), fron
 | App name / service label / version | `backend/app/config.py` (`APP_NAME`, `APP_VERSION`) |
 | Env prefix `STARTER_` → `ACME_` | `backend/app/**` (every `STARTER_` occurrence), `backend/tests/**`, `backend/.env.example`, root `.env.example`, `compose.yaml` (choose new var names in the interpolation), `deploy/Caddyfile` (`{$STARTER_DOMAIN}`), `deploy/cloud-init.yaml`, `scripts/*.sh`, `scripts/verify-no-secrets.py`, `.github/workflows/*.yml`, `frontend/vite.config.ts` (`STARTER_API`), `evals/README.md`, `agent-engine/README.md`, docs |
 | Context var names `starter_*` (optional) | `backend/app/tenancy.py`, `repository.py`, `request_context.py` |
-| Compose project / volume / images | `compose.yaml` (`name`, volume `starter_data`, image names), `scripts/backup-data.sh` (`VOLUME`), `scripts/remote-up.sh`, `.github/workflows/ci.yml` (`IMAGE_PREFIX`, rsync paths, `/opt/agentic-app-starter` → `/opt/<slug>`), `deploy/cloud-init.yaml` (`/opt/agentic-app-starter`, cron/logrotate names) |
+| Compose project / volume / images | `compose.yaml` (`name`, volume key `data`, image names), `scripts/backup-data.sh` (`VOLUME`), `scripts/remote-up.sh`, `.github/workflows/ci.yml` (`IMAGE_PREFIX`, rsync paths, `/opt/agentic-app-starter` → `/opt/<slug>`), `deploy/cloud-init.yaml` (`/opt/agentic-app-starter`, cron/logrotate names) |
 | Droplet directory default | `scripts/*.sh` (`REMOTE_DIR`), `docs/deploy.md`, `.env.example` comments |
 | Frontend brand / SEO / legal | `frontend/src/components/Brand.tsx`, `Landing.tsx`, `TopBar.tsx`, `LegalLayout.tsx`, `routes/login.tsx`, `routes/__init__/*` text, `src/lib/seo.ts` (`SITE_URL`, `SITE_NAME`, titles), `src/lib/legal.ts`, `public/manifest.webmanifest`, `public/sw.js`, `public/robots.txt`, `public/sitemap.xml`, `public/favicon.svg` + icons, `src/routes/privacy.tsx`, `terms.tsx` |
-| Agent Engine names | `agent-engine/agents/starter-agent/` → `agents/<slug>-agent/`, module `agent_<slug>_agent`, `pyproject.toml`, `agent.yaml`, `agent-engine/README.md`, `agent-engine/tests/test_offline.py`, `evals/test_runner.py` (schema path), `backend/app/services/agent/remote.py` session prefix (`st-`), docs |
+| Agent Engine names | Generic by design: `agent-engine/agents/app-agent/` and module `agent_app` need no rename (optionally rename and update `pyproject.toml`, `agent.yaml`, `agent-engine/tests/test_offline.py`, `evals/test_runner.py`). Optional: `backend/app/services/agent/remote.py` session prefix (`st-`), docs, `agent-engine/README.md`. |
 | Docs / skill | `README.md`, `docs/*.md`, `SKILL.md`, `skills/references/*` |
 
 Useful commands:
 
 ```sh
 # See every place the placeholder prefix/name appears
-rg -n 'STARTER_|agentic-app-starter|Starter|starter-agent' --glob '!frontend/package-lock.json' --glob '!**/node_modules/**'
+rg -n 'STARTER_|agentic-app-starter|Starter|starter:' --glob '!frontend/package-lock.json' --glob '!**/node_modules/**'
 # After renaming env vars, verify no stale references remain
 rg -n 'STARTER_' backend frontend scripts deploy .github agent-engine evals
 ```
@@ -115,3 +116,45 @@ If you keep the `STARTER_` prefix, only the values change per deployment. If you
 and the docs, then run the test suite. The secret scanner's denylist lives in
 `scripts/verify-no-secrets.py`; keep it (it prevents accidentally importing identifiers from any
 source project) and add your own real domain/email patterns if useful.
+
+## 7. Scaffold markers & keeping the template updateable
+
+Generated apps are produced by `scripts/scaffold.py` (also run by the Copier task). It strips
+`scaffold:<integration>` markers and renames placeholders in one deterministic pass, so anything in
+the template that belongs to an optional integration (`analytics`, `admin`, `agent`, `calendar`,
+`push`, `oauth`) must be tagged. Write `<integration>` literally in docs — a marker only counts when
+the line is exactly a comment containing `scaffold:<integration>` with a real integration name
+(`analytics`, `admin`, `agent`, `calendar`, `push`, `oauth` or `starter`).
+
+Python / YAML / shell / env / TS comments:
+
+```text
+from .routers import analytics  # trailing comment: "# scaffold:<integration>" drops this line when removed
+# block form: a comment line "# scaffold:<integration>:start", then the block, then "# scaffold:<integration>:end"
+```
+
+TSX / JSX:
+
+```text
+// TS/JS single line:   // scaffold:<integration>
+<PushSettings /> {/* trailing marker on a JSX line: {/* scaffold:<integration> */} */}
+// block form in JSX:   {/* scaffold:<integration>:start */}  ...  {/* scaffold:<integration>:end */}
+```
+
+Markdown uses HTML comments: a line `<!-- scaffold:<integration>:start -->` … `<!-- scaffold:<integration>:end -->`,
+or a trailing `<!-- scaffold:<integration> -->` on a table row or code-block line.
+`scaffold:starter` blocks and the starter-only tooling listed at the top of `scripts/scaffold.py`
+exist only in the starter repo and are always removed. Keep markers balanced: `scripts/tests/test_scaffold.py` (run by `./scripts/check.sh`
+and CI in the starter repo) checks balance, generates sample apps with and without every integration
+and asserts that no leftover placeholders or markers remain.
+
+Rules for contributors:
+
+- Put integration-owned imports, routes, DI providers, indexes, tests, e2e steps, CI checks and env
+  examples behind markers; keep code shared by every configuration unmarked.
+- Do not rename template paths in the scaffold task (Copier's 3-way merge re-adds renamed source
+  paths on `copier update`). Generic template names like `agents/app-agent` / `agent_app` stay as-is.
+- Template files owned by an integration must be listed in `INTEGRATION_PATHS` so removal deletes them;
+  referencing files carry markers.
+- Test the matrix before pushing: run `backend/.venv/bin/python -m pytest -q scripts/tests` and, for a
+  full check, generate a sample app (`./scripts/scaffold.sh --dest /tmp/sample && cd /tmp/sample && ./scripts/check.sh`).

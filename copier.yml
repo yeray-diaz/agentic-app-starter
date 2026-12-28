@@ -1,0 +1,101 @@
+# Copier template for agentic-app-starter (https://copier.readthedocs.io).
+#
+#   copier copy --trust gh:yeray-diaz/agentic-app-starter ../my-app
+#   # later, from ../my-app:
+#   copier update --trust
+#
+# Files are copied verbatim (_templates_suffix only matches *.jinja, so nothing except the answers
+# file is rendered by Jinja) and the scaffold task performs the deterministic rename/removal in the
+# destination. Answers live in .copier-answers.yml so `copier update` can re-run the task and
+# 3-way-merge starter improvements. Run `copier update --trust` after removing integrations or
+# renaming heavily and review the diff/leftover report.
+_min_copier_version: "9.0.0"
+_subdirectory: ""
+_templates_suffix: ".jinja"
+
+_envops:
+  autoescape: false
+  keep_trailing_newline: true
+
+_exclude:
+  - ".git"
+  - ".starter-template"
+  - "**/node_modules"
+  - "**/.venv"
+  - "**/__pycache__"
+  - "**/.pytest_cache"
+  - "**/.mypy_cache"
+  - "**/.ruff_cache"
+  - "frontend/.output"
+  - "frontend/.nitro"
+  - "frontend/.tanstack"
+  - "backend/data"
+  - "backend/secrets"
+  - "backend/.env"
+  - "backend/.env.*"
+  - "evals/reports"
+  - "agent-engine/**/.agentengine"
+  - "agent-engine/**/.env"
+  - ".env"
+  - ".env.*"
+  - ".backup-env"
+  - "**/.DS_Store"
+  - "**/*.pyc"
+  - "**/test-results"
+  - "**/playwright-report"
+
+_tasks:
+  - "python3 scripts/scaffold.py --in-place --from-answers"
+  - "{% if git_init %}git init -b main{% endif %}"
+
+_message_after_copy: |
+  {{ app_name }} was generated at {{ _copier_conf.dst_path }}.
+
+  Next steps:
+    1. cd "{{ _copier_conf.dst_path }}"
+    2. ./scripts/check.sh        # secret scan + backend tests + frontend tests/build (+ e2e if servers are running)
+    3. Read README.md, docs/setup.md and docs/deploy.md; generate secrets with ./scripts/generate-secrets.sh
+
+  Later, `copier update --trust` pulls starter improvements into this app (commit .copier-answers.yml to keep it working).
+
+_message_after_update: |
+  {{ app_name }} was updated to the latest starter version.
+
+  Review `git diff` (and any leftover report above). Re-run ./scripts/check.sh after resolving conflicts.
+  If you removed integrations, check that new template code referencing them was stripped or adapt it manually.
+
+app_name:
+  type: str
+  help: "Display name of the new app (e.g. Acme Tracker)"
+  validator: "{% if not app_name.strip() or app_name.strip() in ['Starter', 'agentic-app-starter'] %}Enter a name for the new app (not the starter placeholder).{% endif %}"
+
+slug:
+  type: str
+  help: "Lowercase slug for packages, Docker images, volumes and the Droplet directory (e.g. acme-tracker)"
+  default: "{{ app_name | lower | replace(' ', '-') | replace('_', '-') }}"
+  validator: "{% if not (slug | regex_search('^[a-z0-9][a-z0-9-]*$')) %}Use lowercase letters, digits and hyphens, starting with a letter or digit (e.g. acme-tracker).{% endif %}"
+
+prefix:
+  type: str
+  help: "Env var prefix (leave empty to derive from the slug, e.g. ACME_TRACKER_)"
+  default: ""
+
+package:
+  type: str
+  help: "Python module/package name (leave empty to derive from the slug, e.g. acme_tracker)"
+  default: ""
+
+domain:
+  type: str
+  help: "App hostname placeholder (leave empty for app.<slug>.example)"
+  default: ""
+
+remove:
+  type: str
+  help: "Integrations to remove, comma-separated: calendar, push, agent, admin, analytics, oauth (or 'all'). Leave empty to keep everything."
+  default: ""
+
+git_init:
+  type: bool
+  help: "Run `git init -b main` in the destination (no commit is created)"
+  default: true

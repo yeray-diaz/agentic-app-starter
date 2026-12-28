@@ -13,11 +13,18 @@ fi
 echo "▸ secret scan"
 ./scripts/verify-no-secrets.sh
 
+if [ -d scripts/tests ]; then
+  echo "▸ scaffold + template tests"
+  "$PY" -m pytest -q scripts/tests
+fi
+
 echo "▸ backend tests"
 (cd backend && "$PY" -m pytest -q)
 
+# scaffold:agent:start
 echo "▸ eval harness + agent offline tests"
 "$PY" -m pytest -q evals/test_runner.py agent-engine/tests
+# scaffold:agent:end
 
 echo "▸ frontend unit tests"
 (cd frontend && npm test --silent)

@@ -20,13 +20,14 @@ def test_admin_allowlist_enforces_owner_only(client, monkeypatch, register_user,
     assert client.get("/api/admin/overview").status_code == 403
 
     client.post("/api/items", json={"title": "Owner item"}, headers=ho)
-    client.post("/api/analytics/events", json={"events": [{"name": "pageview", "path": "/", "visitorId": "v1"}]}, headers=ho)
+    client.post("/api/analytics/events", json={"events": [{"name": "pageview", "path": "/", "visitorId": "v1"}]}, headers=ho)  # scaffold:analytics
 
     overview = client.get("/api/admin/overview", headers=ho)
     assert overview.status_code == 200
     ov = overview.json()
     assert ov["storage"] in ("json", "mongo") and ov["schemaVersion"] >= 1 and ov["authRequired"] is False
-    assert ov["counts"]["users"] == 2 and ov["counts"]["items"] == 1 and ov["counts"]["analytics_events"] == 1
+    assert ov["counts"]["users"] == 2 and ov["counts"]["items"] == 1
+    assert ov["counts"]["analytics_events"] == 1  # scaffold:analytics
 
     users = client.get("/api/admin/users", headers=ho).json()
     assert users["total"] == 2
@@ -40,14 +41,17 @@ def test_admin_allowlist_enforces_owner_only(client, monkeypatch, register_user,
     assert client.get("/api/admin/events?type=ItemCreated", headers=ho).json()["total"] == 1
     assert client.get("/api/admin/events?type=Nope", headers=ho).json()["total"] == 0
 
+    # scaffold:analytics:start
     analytics = client.get("/api/admin/analytics?days=7", headers=ho).json()
     assert analytics["totals"]["pageviews"] == 1 and analytics["totals"]["visitors"] == 1
+    # scaffold:analytics:end
 
-    calls = client.get("/api/admin/tool-calls", headers=ho).json()
-    assert calls["total"] == 0 and calls["calls"] == []
+    calls = client.get("/api/admin/tool-calls", headers=ho).json()  # scaffold:agent
+    assert calls["total"] == 0 and calls["calls"] == []  # scaffold:agent
     assert client.get("/api/admin/events?limit=0", headers=ho).status_code == 422
 
 
+# scaffold:agent:start
 def test_admin_tool_calls_view(client, monkeypatch, register_user, auth_headers):
     monkeypatch.setenv("STARTER_ADMIN_EMAILS", "owner@example.com")
     owner = register_user(email="owner@example.com")
@@ -64,3 +68,4 @@ def test_admin_tool_calls_view(client, monkeypatch, register_user, auth_headers)
     assert {c["tool"] for c in calls["calls"]} == {"create_item", "does_not_exist"}
     failed = client.get("/api/admin/tool-calls?tool=does_not_exist", headers=ho).json()
     assert failed["total"] == 1 and failed["calls"][0]["ok"] is False
+# scaffold:agent:end

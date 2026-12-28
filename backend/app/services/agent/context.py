@@ -11,7 +11,7 @@ from typing import Any
 
 from ...clock import Clock, clock
 from ...repository import Repo, current_repo
-from .. import google_calendar
+from .. import google_calendar  # scaffold:calendar
 from ..items import ItemUseCases
 from .memory import notes
 
@@ -53,6 +53,6 @@ def context(now: datetime | None = None, store: Repo | None = None) -> dict[str,
         "hour": round(local_now.hour + local_now.minute / 60, 2),
         "profile": _profile(repo),
         "items": _items(repo, clock, local_now.date().isoformat()),
-        "calendar": google_calendar.calendar_context(local_now, repo),
+        "calendar": google_calendar.calendar_context(local_now, repo),  # scaffold:calendar
         "notes": [{"text": n.get("text", ""), "createdAt": n.get("createdAt")} for n in notes(repo)[-10:]],
     }

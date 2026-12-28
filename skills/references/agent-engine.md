@@ -1,19 +1,19 @@
 # Atlas Agent Engine runbook
 
 The agent is optional: without `PREFIX_AGENT_ENGINE_*` the rest of the app works and the agent
-endpoints return `503`. Replace `PREFIX_` with your env prefix, `<slug>-agent` with your renamed
-workspace, `<domain>` with your host.
+endpoints return `503`. Replace `PREFIX_` with your env prefix and `<domain>` with your host.
+The workspace keeps its generic name (`agents/app-agent`, module `agent_app`).
 
 ## Layout
 
 ```
 agent-engine/
   project-config.yaml                memory service config (Voyage embeddings, extraction LLM, capacity)
-  agents/<slug>-agent/
+  agents/app-agent/
     agent.yaml                       workspace manifest: entrypoint, features, scaling, sandboxes, egress
     pyproject.toml                   agent-engine-sdk-langgraph + langchain-openai + langgraph
     env.example / dev.yaml / uv.toml / .agentengineignore / .gitignore / README.md
-    src/agent_<slug>_agent/
+    src/agent_app/
       main.py                        App, prepare_agent_input, entrypoint build_agent, agent<->tools graph
       state.py                       LangGraph state (messages, snapshot, tool_token, tool_endpoint, task, memory_context, tool_rounds)
       llm.py                         ChatOpenAI from LLM_API_KEY / LLM_BASE_URL / LLM_MODEL
@@ -24,7 +24,7 @@ agent-engine/
 
 ## Deploy
 
-From `agent-engine/agents/<slug>-agent/` (or the repo root with the CLI's project context):
+From `agent-engine/agents/app-agent/` (or the repo root with the CLI's project context):
 
 ```sh
 agentengine agent validate
@@ -44,7 +44,7 @@ agentengine workspace sessions list
 ```
 
 `agent.yaml` notes:
-- `entrypoint: agent_<slug>_agent.main:app`, `framework: langgraph`.
+- `entrypoint: agent_app.main:app`, `framework: langgraph`.
 - `features.durable_workflow: true`, `features.memory: false` — app-bound memory stays off because
   FastAPI invokes as a service account and app-bound memory writes cannot target another user.
 - `sandboxes.agent.secrets` only lists `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`; never inject
@@ -108,7 +108,7 @@ failures are logged and ignored. Project memory settings live in `project-config
 
 ## Adding or changing tools
 
-1. `agent-engine/agents/<slug>-agent/src/agent_<slug>_agent/tool_schema.py` — add the schema to `TOOLS`.
+1. `agent-engine/agents/app-agent/src/agent_app/tool_schema.py` — add the schema to `TOOLS`.
 2. `backend/app/services/agent/prompts.py` — mirror it (`TOOLS` / `TOOL_NAMES`).
 3. `backend/app/services/agent/tools.py` — implement `_execute_tool` branch, validate args, call the
    same use case the UI uses, return a short human/JSON string.

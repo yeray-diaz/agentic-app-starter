@@ -87,9 +87,9 @@ export function clearQueryCache(): void {
 }
 
 bus.on('refresh', (payload) => {
-  const includeInsight = Boolean(payload && payload.insight)
+  const includeInsight = Boolean(payload && payload.insight) // scaffold:agent
   for (const [key, e] of cache) {
-    if (!includeInsight && key.startsWith('agent-insight:')) continue
+    if (!includeInsight && key.startsWith('agent-insight:')) continue // scaffold:agent
     e.updated = 0
     notify(e, true)
   }

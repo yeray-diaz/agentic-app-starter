@@ -67,7 +67,7 @@ def test_cases_dataset_is_valid():
 
 
 def test_every_referenced_tool_exists_in_agent_schema():
-    schema_path = ROOT / "agent-engine" / "agents" / "starter-agent" / "src" / "agent_starter_agent" / "tool_schema.py"
+    schema_path = ROOT / "agent-engine" / "agents" / "app-agent" / "src" / "agent_app" / "tool_schema.py"
     spec = importlib.util.spec_from_file_location("tool_schema_eval", schema_path)
     mod = importlib.util.module_from_spec(spec)
     assert spec and spec.loader

@@ -381,7 +381,7 @@ def test_agent_snapshot_endpoint(client, register_user, auth_headers):
     snap = client.get("/api/agent/snapshot", headers=h).json()
     assert snap["profile"] == {"name": "Snap", "timezone": "Europe/Madrid", "onboarded": True}
     assert snap["items"]["rows"][0]["title"] == "Visible to agent"
-    assert snap["calendar"] == {"connected": False, "provider": "google", "events": []}
+    assert snap["calendar"] == {"connected": False, "provider": "google", "events": []}  # scaffold:calendar
     assert snap["today"] == snap["today"][:10] and "hour" in snap
 
 

@@ -80,14 +80,14 @@ def test_register_seeds_no_workspace_content(client, register_user, auth_headers
     user = register_user()
     h = auth_headers(user["token"])
     assert client.get("/api/items", headers=h).json() == []
-    assert client.get("/api/agent/history", headers=h).json() == []
+    assert client.get("/api/agent/history", headers=h).json() == []  # scaffold:agent
 
 
 def test_delete_account_removes_tenant_data(client, register_user, auth_headers):
     user = register_user()
     h = auth_headers(user["token"])
     client.post("/api/items", json={"title": "Temp"}, headers=h)
-    client.post("/api/analytics/events", json={"events": [{"name": "pageview", "path": "/"}]}, headers=h)
+    client.post("/api/analytics/events", json={"events": [{"name": "pageview", "path": "/"}]}, headers=h)  # scaffold:analytics
 
     assert client.request("DELETE", "/api/auth/me", json={"password": "wrong"}, headers=h).status_code == 401
     res = client.request("DELETE", "/api/auth/me", json={"password": "password-123"}, headers=h)
@@ -98,7 +98,7 @@ def test_delete_account_removes_tenant_data(client, register_user, auth_headers)
     from app.repository import repo
 
     assert repo.list_global("items") == []
-    assert all(e.get("userId") is None for e in repo.list_global("analytics_events"))
+    assert all(e.get("userId") is None for e in repo.list_global("analytics_events"))  # scaffold:analytics
     assert all(s.get("userId") != user["user"]["id"] for s in repo.list_global("sessions"))
 
 

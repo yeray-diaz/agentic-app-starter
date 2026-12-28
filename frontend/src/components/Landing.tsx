@@ -17,7 +17,7 @@ const FEATURES: { title: string; body: string }[] = [
   },
   {
     title: 'Bring your own domain',
-    body: 'The starter ships with one tiny example resource, settings, push reminders and a read-only calendar integration. Replace the example and build.',
+    body: 'Ships with one tiny example resource, settings, push reminders and a read-only calendar integration. Replace the example with your own models and build.',
   },
 ]
 
@@ -66,7 +66,7 @@ export function Landing() {
         <section className="relative mx-auto max-w-6xl px-4 pb-16 pt-16 sm:px-6 sm:pt-24">
           <div className="glow -top-24 left-1/4 h-80 w-80" style={{ background: 'rgba(99,102,241,0.3)' }} aria-hidden="true" />
           <div className="relative max-w-3xl">
-            <div className="eyebrow">Agentic app starter</div>
+            <div className="eyebrow">Agent-ready by default</div>
             <h1 className="gradient-text mt-3 text-4xl font-black leading-[1.05] tracking-tight sm:text-6xl">Ship your next agentic app on solid plumbing.</h1>
             <p className="mt-5 max-w-2xl text-[15px] leading-relaxed text-white/65">
               A clean, domain-agnostic foundation for full-stack apps with an AI agent: accounts and sessions, tenant-scoped storage, an admin console, first-party

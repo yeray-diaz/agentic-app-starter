@@ -31,11 +31,30 @@ from .migrations import current_version, run_migrations
 from .models import ResetOut
 from .repository import repo as default_repo
 from .request_context import reset_request_id, set_request_id
-from .routers import admin, agent as agent_router, analytics, auth, calendar as calendar_router, events, items, push, settings
+from .routers import (
+    admin,  # scaffold:admin
+    agent as agent_router,  # scaffold:agent
+    analytics,  # scaffold:analytics
+    auth,
+    calendar as calendar_router,  # scaffold:calendar
+    events,
+    items,
+    push,  # scaffold:push
+    settings,
+)
 from .services import auth as auth_service
-from .services import oauth as oauth_service, reminders
+from .services import oauth as oauth_service  # scaffold:oauth
+from .services import reminders  # scaffold:push
 
 log = logging.getLogger("starter.http")
+
+# Rate-limit buckets keyed by client IP instead of by supplied token (credential/callback traffic).
+IP_RATE_LIMIT_BUCKETS = {
+    "auth",
+    "oauth",  # scaffold:oauth
+    "analytics",  # scaffold:analytics
+    "agent_tool",  # scaffold:agent
+}
 
 
 def _configure_logging() -> None:
@@ -47,6 +66,7 @@ def _configure_logging() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # scaffold:oauth:start
     # Dev OAuth accepts any email without a password; combined with "accounts required" on a
     # public host that would let anyone into any workspace. Fail closed on this misconfiguration.
     if auth_service.auth_required() and oauth_service.dev_mode_enabled():
@@ -54,20 +74,26 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "Refusing to start: STARTER_OAUTH_DEV=1 cannot be combined with STARTER_REQUIRE_AUTH=1. "
             "Dev OAuth is for local development only — unset it in production."
         )
+    # scaffold:oauth:end
     run_migrations(app.state.repo)
+    # scaffold:push:start
     task: asyncio.Task | None = None
     if reminders.loop_enabled():
         task = asyncio.create_task(reminders.reminder_loop(app.state.repo))
         log.info("reminder loop started (every %.0fs)", reminders.interval_seconds())
+    # scaffold:push:end
     try:
         yield
     finally:
+        log.info("shutting down")
+        # scaffold:push:start
         if task is not None:
             task.cancel()
             try:
                 await task
             except asyncio.CancelledError:
                 pass
+        # scaffold:push:end
 
 
 def _supplied_token(request: Request) -> str:
@@ -123,7 +149,7 @@ def create_app() -> FastAPI:
                 bucket, limit, window = ratelimit.classify(method, path)
                 client_ip = request.client.host if request.client else "unknown"
                 supplied = _supplied_token(request)
-                if bucket in ("auth", "oauth", "analytics", "agent_tool") or not supplied:
+                if bucket in IP_RATE_LIMIT_BUCKETS or not supplied:
                     rate_key = f"ip:{client_ip}"
                 else:
                     rate_key = f"token:{token_fingerprint(supplied)}"
@@ -163,14 +189,14 @@ def create_app() -> FastAPI:
 
     for r in (
         auth.router,
-        admin.router,
-        agent_router.tool_router,
-        agent_router.router,
-        analytics.router,
+        admin.router,  # scaffold:admin
+        agent_router.tool_router,  # scaffold:agent
+        agent_router.router,  # scaffold:agent
+        analytics.router,  # scaffold:analytics
         settings.router,
         items.router,
-        push.router,
-        calendar_router.router,
+        push.router,  # scaffold:push
+        calendar_router.router,  # scaffold:calendar
         events.router,
     ):
         application.include_router(r)
@@ -182,6 +208,7 @@ def create_app() -> FastAPI:
             "ok": True,
             "service": APP_NAME,
             "version": APP_VERSION,
+            "docs": "/docs",
             "schemaVersion": current_version(application.state.repo),
             "authRequired": auth_service.auth_required(),
         }

@@ -1,12 +1,12 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import * as React from 'react'
 import { AccountSettings } from '~/components/AccountSettings'
-import { GoogleCalendarSettings } from '~/components/GoogleCalendarSettings'
-import { PushSettings } from '~/components/PushSettings'
+import { GoogleCalendarSettings } from '~/components/GoogleCalendarSettings' // scaffold:calendar
+import { PushSettings } from '~/components/PushSettings' // scaffold:push
 import { TimezoneSelect } from '~/components/TimezoneSelect'
 import { TopBar } from '~/components/TopBar'
 import { api } from '~/lib/api'
-import { analyticsOptedOut, setAnalyticsOptOut, track } from '~/lib/analytics'
+import { analyticsOptedOut, setAnalyticsOptOut, track } from '~/lib/analytics' // scaffold:analytics
 import { formatAuthError } from '~/lib/auth'
 import { invalidateQueries } from '~/lib/query'
 import { detectedTimezone } from '~/lib/timezone'
@@ -21,11 +21,13 @@ function SettingsPage() {
   const [loadError, setLoadError] = React.useState('')
   const [msg, setMsg] = React.useState('')
   const [saved, setSaved] = React.useState(false)
+  // scaffold:analytics:start
   const [analyticsOn, setAnalyticsOn] = React.useState(true)
 
   React.useEffect(() => {
     setAnalyticsOn(!analyticsOptedOut())
   }, [])
+  // scaffold:analytics:end
 
   const loadSettings = React.useCallback(() => {
     setLoadError('')
@@ -67,7 +69,7 @@ function SettingsPage() {
       a.click()
       a.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      track('export_downloaded')
+      track('export_downloaded') // scaffold:analytics
       setMsg('Backup downloaded.')
       setSaved(true)
     } catch (e) {
@@ -81,7 +83,7 @@ function SettingsPage() {
     if (!ok) return
     try {
       await api.resetData(true)
-      track('data_reset')
+      track('data_reset') // scaffold:analytics
       window.location.assign('/')
     } catch (e) {
       setMsg(formatAuthError(e))
@@ -139,10 +141,15 @@ function SettingsPage() {
 
         <AccountSettings />
 
+        {/* scaffold:push:start */}
         <PushSettings />
+        {/* scaffold:push:end */}
 
+        {/* scaffold:calendar:start */}
         <GoogleCalendarSettings />
+        {/* scaffold:calendar:end */}
 
+        {/* scaffold:analytics:start */}
         <div className="glass relative mt-5 rounded-2xl p-6" data-testid="analytics-settings">
           <h2 className="eyebrow">Privacy</h2>
           <label className="mt-3 flex cursor-pointer items-start gap-3">
@@ -164,6 +171,7 @@ function SettingsPage() {
             </span>
           </label>
         </div>
+        {/* scaffold:analytics:end */}
 
         <p className="relative mt-5 text-center text-[11px] text-white/40">
           <Link to="/privacy" className="font-semibold text-white/55 no-underline hover:text-white">

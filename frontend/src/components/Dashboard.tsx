@@ -1,9 +1,9 @@
 import * as React from 'react'
-import { AgentPanel } from './AgentPanel'
+import { AgentPanel } from './AgentPanel' // scaffold:agent
 import { InlineError } from './InlineError'
 import { TopBar } from './TopBar'
 import { api, type Item } from '~/lib/api'
-import { track } from '~/lib/analytics'
+import { track } from '~/lib/analytics' // scaffold:analytics
 import { bus } from '~/lib/bus'
 import { formatApiError } from '~/lib/errors'
 import { invalidateQueries, useQuery } from '~/lib/query'
@@ -45,7 +45,7 @@ export function Dashboard() {
     setFormError('')
     try {
       await api.createItem({ title: trimmed, dueDate: dueDate || null, priority: Number(priority) })
-      track('item_created')
+      track('item_created') // scaffold:analytics
       setTitle('')
       setDueDate('')
       setPriority('2')
@@ -62,7 +62,7 @@ export function Dashboard() {
     const next = item.status === 'done' ? 'open' : 'done'
     try {
       await api.updateItem(item.id, { status: next })
-      if (next === 'done') track('item_completed')
+      if (next === 'done') track('item_completed') // scaffold:analytics
       refresh()
     } catch (err) {
       setRowError(formatApiError(err))
@@ -74,7 +74,7 @@ export function Dashboard() {
     setRowError('')
     try {
       await api.deleteItem(item.id)
-      track('item_deleted')
+      track('item_deleted') // scaffold:analytics
       refresh()
     } catch (err) {
       setRowError(formatApiError(err))
@@ -90,8 +90,8 @@ export function Dashboard() {
           <div className="eyebrow">Workspace</div>
           <h1 className="gradient-text mt-1 text-3xl font-black tracking-tight sm:text-4xl">Dashboard</h1>
           <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-white/60">
-            This is the starter’s minimal dashboard shell. It exercises the whole plumbing — typed API client, tenant-scoped repository, domain events, analytics and
-            the agent — with a tiny example resource called <b className="text-white/80">items</b>.
+            This minimal dashboard shell exercises the whole plumbing — typed API client, tenant-scoped repository, domain events, analytics and the agent —
+            with a tiny example resource called <b className="text-white/80">items</b>.
           </p>
 
           <section className="relative mt-6 grid grid-cols-3 gap-3" data-testid="item-stats">
@@ -193,7 +193,9 @@ export function Dashboard() {
             )}
           </section>
 
+          {/* scaffold:agent:start */}
           <AgentPanel />
+          {/* scaffold:agent:end */}
         </div>
       </main>
     </div>

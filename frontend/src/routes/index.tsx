@@ -20,7 +20,7 @@ export const Route = createFileRoute('/')({
     seoHead({
       title: 'Starter — a production-grade agentic app starter',
       description:
-        'A production-grade starter for agentic full-stack apps: auth, tenancy, admin, analytics, a generic LangGraph agent on Atlas Agent Engine and a deployable Docker stack.',
+        'A production-grade agentic app: accounts and tenancy, an admin console, first-party analytics, a generic LangGraph agent on Atlas Agent Engine and a deployable Docker stack.',
       path: '/',
     }),
   component: HomePage,

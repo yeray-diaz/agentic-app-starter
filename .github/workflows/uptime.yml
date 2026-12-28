@@ -34,18 +34,30 @@ jobs:
           health="$(curl -fsS --max-time 15 "$BASE/api/health")"
           echo "health: $health"
           [[ "$health" == *'"authRequired":true'* ]]
-          for path in / /login /privacy /terms /admin; do
-            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$BASE$path")"
-            echo "$path -> $code"
+          for p in / /login /privacy /terms; do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$BASE$p")"
+            echo "$p -> $code"
             [ "$code" = "200" ]
           done
+          # scaffold:admin:start
+          code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$BASE/admin")"
+          echo "/admin -> $code"
+          [ "$code" = "200" ]
+          # scaffold:admin:end
           landing="$(curl -fsS --max-time 15 "$BASE/")"
           grep -q "Ship your next agentic app on solid plumbing" <<<"$landing"
-          for path in /api/admin/overview /api/admin/users /api/items; do
-            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$BASE$path")"
-            echo "$path (anonymous) -> $code"
+          for p in /api/items; do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$BASE$p")"
+            echo "$p (anonymous) -> $code"
             [ "$code" = "401" ] || [ "$code" = "403" ]
           done
+          # scaffold:admin:start
+          for p in /api/admin/overview /api/admin/users; do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$BASE$p")"
+            echo "$p (anonymous) -> $code"
+            [ "$code" = "401" ] || [ "$code" = "403" ]
+          done
+          # scaffold:admin:end
           headers="$(curl -sSI --max-time 15 "$BASE/")"
           grep -qi '^content-security-policy:' <<<"$headers"
           grep -qi '^permissions-policy:' <<<"$headers"

@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { api, type AgentInsight, type AgentSummary } from '~/lib/api'
-import { track } from '~/lib/analytics'
+import { track } from '~/lib/analytics' // scaffold:analytics
 import { formatApiError } from '~/lib/errors'
 import { invalidateQueries, useQuery } from '~/lib/query'
 
@@ -34,7 +34,7 @@ export function AgentPanel() {
     setError('')
     try {
       await api.agentChat(message, insightContext)
-      track('agent_message_sent')
+      track('agent_message_sent') // scaffold:analytics
       setInput('')
       reloadHistory()
       invalidateQueries('agent-insight')
@@ -89,7 +89,7 @@ export function AgentPanel() {
         <p className="text-[12px] leading-relaxed text-white/55">
           The agent isn’t configured on this server yet. Deploy the Atlas Agent Engine workspace (see <code className="rounded bg-white/10 px-1">agent-engine/</code>)
           and set <code className="rounded bg-white/10 px-1">STARTER_AGENT_ENGINE_*</code> and <code className="rounded bg-white/10 px-1">STARTER_AGENT_TOOL_SECRET</code>{' '}
-          on the backend. Everything else in the starter works without it.
+          on the backend. Everything else in the app works without it.
         </p>
       ) : (
         <>

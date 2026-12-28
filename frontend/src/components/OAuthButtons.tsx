@@ -1,5 +1,5 @@
 import { api, type OAuthProviderInfo, type OAuthProvidersInfo } from '~/lib/api'
-import { track } from '~/lib/analytics'
+import { track } from '~/lib/analytics' // scaffold:analytics
 
 function GoogleIcon() {
   return (
@@ -31,7 +31,7 @@ function ProviderButton({ p }: { p: OAuthProviderInfo }) {
       type="button"
       disabled={disabled}
       onClick={() => {
-        track('oauth_clicked', { provider: p.id, dev: p.dev })
+        track('oauth_clicked', { provider: p.id, dev: p.dev }) // scaffold:analytics
         window.location.assign(api.oauthStartUrl(p.id))
       }}
       className="btn btn-oauth w-full"

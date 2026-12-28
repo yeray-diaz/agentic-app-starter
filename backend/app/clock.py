@@ -2,7 +2,7 @@
 
 Every "today / now / hour" in the backend goes through this clock so reminders, the agent's
 sense of the day and stored dates agree — even when the server runs in another timezone.
-Tests can freeze it.
+The zone comes from the tenant's `settings.timezone` (default UTC). Tests can freeze it.
 """
 
 from __future__ import annotations

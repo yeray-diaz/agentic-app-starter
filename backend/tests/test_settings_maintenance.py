@@ -28,7 +28,7 @@ def test_export_excludes_credentials_and_runtime_state(client, register_user, au
     h = auth_headers(user["token"])
     client.post("/api/items", json={"title": "Exported"}, headers=h)
     client.put("/api/settings", json={"name": "Exporter", "timezone": "UTC"}, headers=h)
-    client.post("/api/push/subscriptions", json={"endpoint": "https://push.example.com/sub/1", "keys": {"p256dh": "k", "auth": "a"}}, headers=h)
+    client.post("/api/push/subscriptions", json={"endpoint": "https://push.example.com/sub/1", "keys": {"p256dh": "k", "auth": "a"}}, headers=h)  # scaffold:push
 
     export = client.get("/api/export", headers=h)
     assert export.status_code == 200
@@ -37,8 +37,13 @@ def test_export_excludes_credentials_and_runtime_state(client, register_user, au
     cols = data["collections"]
     assert [i["title"] for i in cols["items"]] == ["Exported"]
     assert cols["settings"][0]["name"] == "Exporter"
-    for excluded in ("users", "sessions", "oauth_states", "analytics_events", "push_subscriptions", "calendar_accounts", "agent_insights", "agent_tool_calls"):
+    for excluded in ("users", "sessions"):
         assert excluded not in cols
+    assert "oauth_states" not in cols  # scaffold:oauth
+    assert "analytics_events" not in cols  # scaffold:analytics
+    assert "push_subscriptions" not in cols  # scaffold:push
+    assert "calendar_accounts" not in cols  # scaffold:calendar
+    assert "agent_insights" not in cols and "agent_tool_calls" not in cols  # scaffold:agent
     serialized = export.text
     assert "passwordHash" not in serialized and "tokenHash" not in serialized and "Exported" in serialized
 
@@ -49,7 +54,7 @@ def test_reset_wipes_workspace_but_keeps_settings_and_device_prefs(client, regis
     client.put("/api/settings", json={"name": "Keeper", "timezone": "UTC"}, headers=h)
     client.post("/api/items", json={"title": "One"}, headers=h)
     client.post("/api/items", json={"title": "Two"}, headers=h)
-    client.post("/api/push/subscriptions", json={"endpoint": "https://push.example.com/sub/1", "keys": {"p256dh": "k", "auth": "a"}}, headers=h)
+    client.post("/api/push/subscriptions", json={"endpoint": "https://push.example.com/sub/1", "keys": {"p256dh": "k", "auth": "a"}}, headers=h)  # scaffold:push
     assert len(client.get("/api/events", headers=h).json()) >= 2
 
     res = client.post("/api/reset", json={"keepSettings": True}, headers=h)
@@ -58,10 +63,12 @@ def test_reset_wipes_workspace_but_keeps_settings_and_device_prefs(client, regis
     assert client.get("/api/events", headers=h).json() == []
     after = client.get("/api/settings", headers=h).json()
     assert after["name"] == "Keeper" and after["stored"] is True
+    # scaffold:push:start
     # Device-level push subscriptions survive a workspace reset.
     from app.repository import repo
 
     assert len(repo.list_global("push_subscriptions")) == 1
+    # scaffold:push:end
 
     # keepSettings=false also clears settings.
     wipe = client.post("/api/reset", json={"keepSettings": False}, headers=h)

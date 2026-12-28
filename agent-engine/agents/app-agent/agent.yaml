@@ -1,6 +1,6 @@
 # Atlas Agent Engine workspace manifest for the Starter agent.
-name: starter-agent
-entrypoint: agent_starter_agent.main:app
+name: app-agent
+entrypoint: agent_app.main:app
 framework: langgraph
 features:
   durable_workflow: true

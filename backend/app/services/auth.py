@@ -275,10 +275,12 @@ def delete_account(user_id: str, password: str = "", repo: Repo = default_repo) 
     for s in repo.list_global("sessions"):
         if s.get("userId") == user_id:
             repo.delete("sessions", s["id"])
+    # scaffold:analytics:start
     # First-party analytics events linked to the account are deleted with it; anonymous events stay.
     for event in repo.list_global("analytics_events"):
         if event.get("userId") == user_id:
             repo.delete("analytics_events", event["id"])
+    # scaffold:analytics:end
     repo.delete("users", user_id)
 
 

@@ -16,7 +16,13 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterator
 
-GLOBAL_COLLECTIONS: set[str] = {"users", "sessions", "oauth_states", "meta", "analytics_events"}
+GLOBAL_COLLECTIONS: set[str] = {
+    "users",
+    "sessions",
+    "meta",
+    "oauth_states",  # scaffold:oauth
+    "analytics_events",  # scaffold:analytics
+}
 LOCAL_USER = "local"
 
 _user_id: ContextVar[str] = ContextVar("starter_user_id", default=LOCAL_USER)

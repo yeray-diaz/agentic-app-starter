@@ -8,8 +8,8 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-AGENT_DIR = ROOT / "agent-engine" / "agents" / "starter-agent"
-SRC = AGENT_DIR / "src" / "agent_starter_agent"
+AGENT_DIR = ROOT / "agent-engine" / "agents" / "app-agent"
+SRC = AGENT_DIR / "src" / "agent_app"
 
 
 def _load(module_name: str, path: Path):
@@ -70,8 +70,8 @@ def test_main_wires_checkpointer_tool_callback_and_tasks():
 
 def test_manifest_and_secrets_are_placeholder_only():
     agent_yaml = (AGENT_DIR / "agent.yaml").read_text(encoding="utf-8")
-    assert "name: starter-agent" in agent_yaml
-    assert "entrypoint: agent_starter_agent.main:app" in agent_yaml
+    assert "name: app-agent" in agent_yaml
+    assert "entrypoint: agent_app.main:app" in agent_yaml
     assert "memory: false" in agent_yaml
     assert "fqdn: app.example.com" in agent_yaml
     assert 'secrets: ["LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"]' in agent_yaml
@@ -88,6 +88,6 @@ def test_manifest_and_secrets_are_placeholder_only():
 
 def test_pyproject_and_uv_pin_agent_engine_sdk():
     pyproject = (AGENT_DIR / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'name = "starter-agent"' in pyproject
+    assert 'name = "app-agent"' in pyproject
     assert "agent-engine-sdk-langgraph" in pyproject and "agent-engine-runner-shared" in pyproject
-    assert 'starter-agent = "agent_starter_agent.main:main"' in pyproject
+    assert 'app-agent = "agent_app.main:main"' in pyproject

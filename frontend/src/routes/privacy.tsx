@@ -8,7 +8,7 @@ export const Route = createFileRoute('/privacy')({
     seoHead({
       title: 'Privacy Policy — Starter',
       description:
-        'How Starter handles personal data: account data, your private workspace, first-party cookie-free analytics, browser storage, retention, deletion and your rights.',
+        'How Starter handles personal data: account data, your private workspace, browser storage, retention, deletion and your rights.',
       path: '/privacy',
       type: 'article',
     }),
@@ -39,7 +39,9 @@ function PrivacyPage() {
             'Account data: your email address, display name, a hashed password if you sign in with email (we never store passwords in plain text), and session records (a hashed token, timestamps and expiry).',
             'Sign-in data from Google or Apple, if you use social sign-in: the provider’s account identifier, email address, verified-email status and name shared by that provider.',
             'Content you create in your private workspace: settings (name, timezone), items, agent conversation messages and notes, and a history of domain events (for example “ItemCreated”) used for reliability and debugging.',
+            // scaffold:analytics:start
             'First-party usage analytics: page paths, the referring website host, event names and a few non-sensitive properties, a random visitor identifier kept in your browser’s localStorage, a timestamp, and your account ID when you are signed in. We never put item titles, agent messages, email addresses, passwords or form contents into analytics events.',
+            // scaffold:analytics:end
             'Agent tool-call audit: when the agent takes an action in your workspace we record the tool name, sanitized arguments, a short result summary, timestamp and request ID in your workspace. Credential-like fields are redacted before storage.',
             'Connected integrations: if you connect Google Calendar (read-only), we store encrypted OAuth tokens and a short-lived cache of upcoming events so we can show them to you and include them in the agent’s workspace context. Disconnecting deletes the stored tokens and cache.',
             'Technical logs: request paths, timings and request IDs without request bodies or credentials.',
@@ -57,9 +59,12 @@ function PrivacyPage() {
 
       <LegalSection title="4. Storage, location and retention">
         <p>
-          Data is stored in our database (MongoDB Atlas or the server’s local data volume, depending on the deployment). Analytics events expire automatically after
-          the configured retention period (default 180 days). Workspace content stays until you delete it, start fresh, or delete your account. When you delete your
-          account we remove your account record, sessions, workspace documents and any analytics events linked to the account.
+          Data is stored in our database (MongoDB Atlas or the server’s local data volume, depending on the deployment).{' '}
+          {/* scaffold:analytics:start */}
+          Analytics events expire automatically after the configured retention period (default 180 days).{' '}
+          {/* scaffold:analytics:end */}
+          Workspace content stays until you delete it, start fresh, or delete your account. When you delete your account we remove your account record, sessions and
+          workspace documents.
         </p>
       </LegalSection>
 
@@ -68,7 +73,9 @@ function PrivacyPage() {
           items={[
             'Export: download a full JSON backup of your workspace in Settings → Export backup.',
             'Start fresh: wipe your workspace content while keeping your settings in Settings → Start fresh.',
+            // scaffold:analytics:start
             'Analytics: turn anonymous usage analytics off in Settings → Privacy; Do Not Track is honoured automatically.',
+            // scaffold:analytics:end
             'Delete account: remove your account and its data permanently in Settings → Account.',
             `Contact: email ${LEGAL_CONTACT_EMAIL} for access, rectification, erasure, portability or objection requests under applicable law.`,
           ]}
@@ -77,9 +84,15 @@ function PrivacyPage() {
 
       <LegalSection title="6. Browser storage and notifications">
         <p>
-          We use localStorage for your session token, a random analytics visitor id, your analytics opt-out choice and notification preferences. We do not use
-          advertising cookies. If you enable push reminders, your browser gives us a push subscription endpoint and keys, which we store to deliver the notifications
-          you asked for until you turn reminders off or disconnect the browser.
+          We use localStorage for your session token and your notification preferences.
+          {/* scaffold:analytics:start */}
+          If first-party analytics is enabled, a random visitor id and your opt-out choice are also kept there.
+          {/* scaffold:analytics:end */}
+          We do not use advertising cookies.
+          {/* scaffold:push:start */}
+          If you enable push reminders, your browser gives us a push subscription endpoint and keys, which we store to deliver the notifications you asked for until
+          you turn reminders off or disconnect the browser.
+          {/* scaffold:push:end */}
         </p>
       </LegalSection>
 

@@ -34,11 +34,14 @@ def admin_events(
     return admin.events(limit=limit, event_type=type, user_id=userId)
 
 
+# scaffold:analytics:start
 @router.get("/analytics")
 def admin_analytics(admin: AdminUseCasesDep, days: int = Query(default=7, ge=1, le=90)) -> dict:
     return admin.analytics(days)
+# scaffold:analytics:end
 
 
+# scaffold:agent:start
 @router.get("/tool-calls")
 def admin_tool_calls(
     admin: AdminUseCasesDep,
@@ -46,3 +49,4 @@ def admin_tool_calls(
     tool: str = Query(default="", max_length=80),
 ) -> dict:
     return admin.tool_calls(limit=limit, tool=tool)
+# scaffold:agent:end

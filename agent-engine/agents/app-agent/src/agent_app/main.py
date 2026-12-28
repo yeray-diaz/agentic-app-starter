@@ -28,10 +28,10 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from agent_starter_agent.llm import build_llm
-from agent_starter_agent.state import AgentState
-from agent_starter_agent.system_message import build_system_prompt
-from agent_starter_agent.tool_schema import TOOLS
+from agent_app.llm import build_llm
+from agent_app.state import AgentState
+from agent_app.system_message import build_system_prompt
+from agent_app.tool_schema import TOOLS
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-8s | %(message)s")
 logger = logging.getLogger(__name__)

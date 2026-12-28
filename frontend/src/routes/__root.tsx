@@ -4,7 +4,7 @@ import * as React from 'react'
 
 import { DefaultCatchBoundary } from '~/components/DefaultCatchBoundary'
 import { NotFound } from '~/components/NotFound'
-import { trackPageview } from '~/lib/analytics'
+import { trackPageview } from '~/lib/analytics' // scaffold:analytics
 import { OG_IMAGE, OG_IMAGE_ALT, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from '~/lib/seo'
 import appCss from '~/styles/app.css?url'
 
@@ -45,6 +45,7 @@ export const Route = createRootRoute({
   shellComponent: RootDocument,
 })
 
+// scaffold:analytics:start
 /** Sends one first-party pageview on initial load and every client-side route change. */
 function PageviewTracker() {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
@@ -53,6 +54,7 @@ function PageviewTracker() {
   }, [pathname])
   return null
 }
+// scaffold:analytics:end
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
@@ -61,7 +63,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        <PageviewTracker />
+        <PageviewTracker /> {/* scaffold:analytics */}
         {children}
         <Scripts />
         <script src="/sw-register.js" defer />

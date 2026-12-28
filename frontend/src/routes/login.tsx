@@ -1,9 +1,9 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import * as React from 'react'
-import { OAuthButtons } from '~/components/OAuthButtons'
+import { OAuthButtons } from '~/components/OAuthButtons' // scaffold:oauth
 import { BrandMark } from '~/components/Brand'
 import { api } from '~/lib/api'
-import { track } from '~/lib/analytics'
+import { track } from '~/lib/analytics' // scaffold:analytics
 import { formatAuthError, signOut } from '~/lib/auth'
 import { bus } from '~/lib/bus'
 import { clearQueryCache, useQuery } from '~/lib/query'
@@ -15,7 +15,7 @@ export const Route = createFileRoute('/login')({
   head: () =>
     seoHead({
       title: 'Sign in — Starter',
-      description: 'Sign in or create your Starter account with email, Google or Apple to open your private workspace.',
+      description: 'Sign in or create your Starter account to open your private workspace.',
       path: '/login',
       robots: 'noindex, follow',
     }),
@@ -23,6 +23,7 @@ export const Route = createFileRoute('/login')({
   component: LoginPage,
 })
 
+// scaffold:oauth:start
 /** Provider callback errors arrive as ?oauth_error=<code> (never as raw provider text). */
 const OAUTH_ERRORS: Record<string, string> = {
   cancelled: 'Sign-in was cancelled.',
@@ -37,6 +38,7 @@ const OAUTH_ERRORS: Record<string, string> = {
   unknown_provider: "That sign-in provider isn't supported.",
   failed: 'Sign-in failed. Please try again.',
 }
+// scaffold:oauth:end
 
 function LoginPage() {
   const search = Route.useSearch()
@@ -47,8 +49,9 @@ function LoginPage() {
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState('')
   const { data: me } = useQuery('auth-me', api.authMe)
-  const { data: providers } = useQuery('auth-providers', api.authProviders)
+  const { data: providers } = useQuery('auth-providers', api.authProviders) // scaffold:oauth
 
+  // scaffold:oauth:start
   // OAuth callback: the backend redirects here with #oauth_token=<token> (fragment → never
   // logged or leaked via Referer) or ?oauth_error=<code>. Consume it once, then clean the URL.
   React.useEffect(() => {
@@ -59,7 +62,7 @@ function LoginPage() {
       window.history.replaceState(null, '', window.location.pathname)
       if (token) {
         setToken(token)
-        track('auth_completed', { method: 'oauth', mode: 'oauth' })
+        track('auth_completed', { method: 'oauth', mode: 'oauth' }) // scaffold:analytics
         clearQueryCache()
         bus.emit('refresh')
         window.location.assign('/')
@@ -75,6 +78,7 @@ function LoginPage() {
       window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : '') + hash)
     }
   }, [])
+  // scaffold:oauth:end
 
   React.useEffect(() => {
     if (me?.mode === 'invalid') {
@@ -98,7 +102,7 @@ function LoginPage() {
               timezone: detectedTimezone(),
             })
       setToken(res.token)
-      track('auth_completed', { method: 'email', mode })
+      track('auth_completed', { method: 'email', mode }) // scaffold:analytics
       clearQueryCache()
       bus.emit('refresh')
       window.location.assign('/')
@@ -114,7 +118,7 @@ function LoginPage() {
       onClick={() => {
         setMode(m)
         setError('')
-        track('auth_tab_switched', { mode: m })
+        track('auth_tab_switched', { mode: m }) // scaffold:analytics
       }}
       className={`rounded-lg px-4 py-1.5 text-[12.5px] font-bold transition ${
         mode === m ? 'bg-gradient-to-r from-indigo-500 to-violet-500 text-white shadow-[0_6px_18px_-8px_rgba(99,102,241,0.9)]' : 'text-white/55 hover:bg-white/[0.06] hover:text-white/90'
@@ -168,6 +172,7 @@ function LoginPage() {
                   : 'Accounts are optional on this local-first install — you can keep using Starter on this device without one. Signing in switches you to that account’s private workspace.'}
               </p>
 
+              {/* scaffold:oauth:start */}
               <div className="mt-6">
                 <OAuthButtons info={providers} />
               </div>
@@ -177,6 +182,7 @@ function LoginPage() {
                 <span className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-white/35">or with email</span>
                 <span className="h-px flex-1 bg-white/[0.08]" />
               </div>
+              {/* scaffold:oauth:end */}
 
               <div className="inline-flex items-center gap-1 rounded-xl border border-white/[0.07] bg-white/[0.03] p-1">
                 {tab('login', 'Sign in')}

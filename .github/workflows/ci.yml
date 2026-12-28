@@ -32,8 +32,14 @@ jobs:
           python-version: '3.12'
       - run: pip install -r backend/requirements.txt mongomock==4.3.0
       - run: cd backend && python -m pytest -q
+      # scaffold:starter:start
+      - name: Scaffold script + template marker tests
+        run: python -m pytest -q scripts/tests
+      # scaffold:starter:end
+      # scaffold:agent:start
       - name: Evals harness + Agent Engine offline tests
         run: python -m pytest -q evals/test_runner.py agent-engine/tests
+      # scaffold:agent:end
       - name: Secret / identifier scan
         run: python scripts/verify-no-secrets.py
 
@@ -54,8 +60,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [backend, frontend]
     env:
-      E2E_ADMIN_EMAIL: e2e-admin@example.com
-      E2E_REQUIRE_ADMIN: '1'
+      E2E_ADMIN_EMAIL: e2e-admin@example.com # scaffold:admin
+      E2E_REQUIRE_ADMIN: '1' # scaffold:admin
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -131,9 +137,10 @@ jobs:
           echo "ready:  $READY"
           [[ "$HEALTH" == *'"authRequired":true'* ]]
           [[ "$READY" == *'"ok":true'* ]]
-          for path in / /login /privacy /terms /admin; do
-            test "$(curl -s -o /dev/null -w '%{http_code}' "$BASE$path")" = "200"
+          for p in / /login /privacy /terms; do
+            test "$(curl -s -o /dev/null -w '%{http_code}' "$BASE$p")" = "200"
           done
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/admin")" = "200" # scaffold:admin
           test "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/items")" = "401"
           curl -sSI "$BASE/" | grep -qi '^content-security-policy:'
           docker compose ps --format 'table {{.Service}}\t{{.Status}}'
@@ -172,8 +179,10 @@ jobs:
           assert "items" in exported["collections"] and "users" not in exported["collections"], exported["collections"].keys()
           st, events = call("GET", "/api/events", token=token)
           assert {"ItemCreated", "ItemCompleted"} <= {e["type"] for e in events}
+          # scaffold:analytics:start
           st, _ = call("POST", "/api/analytics/events", {"events": [{"name": "pageview", "path": "/"}, {"name": "nope"}]})
           assert st == 200
+          # scaffold:analytics:end
           st, reset = call("POST", "/api/reset", {"keepSettings": True}, token=token)
           assert reset["ok"] is True and reset["removed"] >= 3, reset
           st, items = call("GET", "/api/items", token=token)
@@ -185,7 +194,7 @@ jobs:
               raise AssertionError("expected 401 after account deletion")
           except urllib.error.HTTPError as exc:
               assert exc.code == 401
-          print("compose smoke ✓ register → items CRUD → events → analytics → settings → export → reset → delete")
+          print("compose smoke ✓ register → items CRUD → events → settings → export → reset → delete")
           PY
       - name: Logs + teardown
         if: always()
@@ -322,7 +331,12 @@ jobs:
         if: steps.preflight.outputs.configured == 'true'
         run: |
           ssh starter-droplet 'test -f /opt/agentic-app-starter/.env || { echo "Missing /opt/agentic-app-starter/.env on the Droplet — run scripts/deploy-droplet.sh once and fill it in."; exit 1; }'
-          rsync -azR -e ssh compose.yaml deploy/Caddyfile scripts/remote-up.sh scripts/analytics-report.sh scripts/backup-data.sh scripts/restore-mongo.sh scripts/restore-data.sh starter-droplet:/opt/agentic-app-starter/
+          FILES="compose.yaml deploy/Caddyfile scripts/remote-up.sh scripts/backup-data.sh scripts/restore-mongo.sh scripts/restore-data.sh"
+          # scaffold:analytics:start
+          FILES="$FILES scripts/analytics-report.sh"
+          # scaffold:analytics:end
+          # shellcheck disable=SC2086
+          rsync -azR -e ssh $FILES starter-droplet:/opt/agentic-app-starter/
 
       - name: Log in to GHCR on Droplet
         if: steps.preflight.outputs.configured == 'true'

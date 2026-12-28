@@ -47,7 +47,7 @@ export function PushSettings() {
   const [pushBusy, setPushBusy] = React.useState(false)
   const [pushMsg, setPushMsg] = React.useState('')
 
-  const { data: agent } = useQuery('agent-status', api.agentStatus)
+  const { data: agent } = useQuery('agent-status', api.agentStatus) // scaffold:agent
 
   React.useEffect(() => {
     setPrefs(readNotifyPrefs())
@@ -356,6 +356,7 @@ export function PushSettings() {
       </div>
 
       <div className="grid gap-3 border-t border-white/[0.06] pt-5 sm:grid-cols-2">
+        {/* scaffold:agent:start */}
         <div className="glass-soft rounded-xl p-3">
           <div className="eyebrow">Agent</div>
           <p className="mt-2 text-[12px] text-white/65">
@@ -381,6 +382,7 @@ export function PushSettings() {
             </p>
           )}
         </div>
+        {/* scaffold:agent:end */}
         <div className="glass-soft rounded-xl p-3">
           <div className="eyebrow">Install as an app</div>
           {installEvent ? (

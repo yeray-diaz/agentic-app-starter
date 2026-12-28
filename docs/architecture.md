@@ -208,11 +208,11 @@ with 503 rather than inventing a fallback.
 
 - `project-config.yaml`: memory settings (Voyage embeddings `voyage-4-large`/1024, extraction LLM
   `provider: openai`, `api_key_secret: LLM_API_KEY`, extraction categories, capacity).
-- `agents/starter-agent/`: `agent.yaml` (entrypoint `agent_starter_agent.main:app`, framework
+- `agents/app-agent/`: `agent.yaml` (entrypoint `agent_app.main:app`, framework
   `langgraph`, `durable_workflow: true`, `memory: false`, sandbox secrets `LLM_API_KEY`,
   `LLM_BASE_URL`, `LLM_MODEL`, egress allowlist `api.openai.com`, `openrouter.ai`,
   `app.example.com` — replace with your domain), `pyproject.toml`, `env.example`, `dev.yaml`,
-  `src/agent_starter_agent/{main,state,llm,system_message,tool_schema}.py`.
+  `src/agent_app/{main,state,llm,system_message,tool_schema}.py`.
 
 The graph is `agent ↔ tools` compiled with `app.checkpointer()`. The payload → state mapping lives in
 `prepare_input` (`@app.prepare_agent_input`). Tools are executed by posting
@@ -248,3 +248,25 @@ The graph is `agent ↔ tools` compiled with `app.checkpointer()`. The payload �
 
 Compose/Caddy-only variables: `STARTER_DOMAIN`, `STARTER_HTTP_PORT`, `STARTER_HTTPS_PORT`,
 `BACKEND_IMAGE`, `FRONTEND_IMAGE`, `CADDY_IMAGE`.
+
+## Template & scaffolding
+
+The repository doubles as a Copier template and a deterministic scaffold script:
+
+- `scripts/scaffold.py` (stdlib only) copies or transforms the tree: it deletes starter-only tooling and
+  integration-owned files, strips `scaffold:<integration>` markers (dropping marked code for removed
+  integrations), renames every placeholder (env prefix, slug, display name, Compose project/volume/images,
+  Droplet directory, backups, SSH alias, MongoDB database, browser storage keys, domain, logger names) and
+  verifies no starter placeholders remain. `scripts/scaffold.sh` is the user-facing wrapper;
+  `scripts/tests/test_scaffold.py` exercises it and checks that markers are balanced.
+- `copier.yml` asks for `app_name`, `slug`, `prefix`, `package`, `domain`, `remove` and `git_init`, copies
+  the files verbatim (Jinja only renders the answers file), then runs the same `scaffold.py --in-place
+  --from-answers` task so both paths stay identical. The answers file (`{{ _copier_conf.answers_file }}`
+  template → `.copier-answers.yml`) lets `copier update --trust` 3-way-merge starter changes later.
+- The Agent Engine workspace uses generic names (`agents/app-agent`, module `agent_app`) and the scaffold
+  never renames paths, so Copier updates do not resurrect stale directories. `.starter-template` marks the
+  starter repo itself and is excluded from generated apps.
+- Optional integrations live behind markers: `analytics`, `admin`, `agent`, `calendar`, `push`, `oauth`
+  (removing `oauth` also removes `calendar`). See `docs/customization.md` §7 before adding code, files,
+  tests, workflow steps or env examples that belong to one of them.
+

@@ -13,8 +13,8 @@ import { chromium } from '../frontend/node_modules/playwright/index.mjs'
 
 const BASE = process.env.STARTER_URL || 'http://localhost:5173'
 const API = process.env.STARTER_API_URL || 'http://127.0.0.1:8000'
-const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL || 'e2e-admin@example.com'
-const REQUIRE_ADMIN = process.env.E2E_REQUIRE_ADMIN === '1'
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL || 'e2e-admin@example.com' // scaffold:admin
+const REQUIRE_ADMIN = process.env.E2E_REQUIRE_ADMIN === '1' // scaffold:admin
 let failed = 0
 const check = (name, cond, extra = '') => {
   if (cond) console.log('  ✓', name)
@@ -81,8 +81,9 @@ try {
   const privacyText = await page.locator('body').innerText()
   check(
     'privacy policy is public and complete',
-    /Effective/.test(privacyText) && /Delete account/.test(privacyText) && /you@example\.com/.test(privacyText) && /localStorage/.test(privacyText) && /first-party/i.test(privacyText) && /Start fresh/.test(privacyText),
+    /Effective/.test(privacyText) && /Delete account/.test(privacyText) && /you@example\.com/.test(privacyText) && /localStorage/.test(privacyText) && /Start fresh/.test(privacyText),
   )
+  check('privacy policy covers first-party analytics', /first-party/i.test(privacyText)) // scaffold:analytics
   await page.getByRole('link', { name: 'Terms of Service' }).first().click()
   await page.getByRole('heading', { name: 'Terms of Service' }).waitFor({ timeout: 8000 })
   const termsText = await page.locator('body').innerText()
@@ -97,11 +98,12 @@ try {
   const sitemapXml = await (await fetch(BASE + '/sitemap.xml')).text()
   check(
     'robots.txt + sitemap.xml are published',
-    /Sitemap: https:\/\/app\.example\.com\/sitemap\.xml/.test(robotsTxt) && /Disallow: \/admin/.test(robotsTxt) && sitemapXml.includes('<loc>https://app.example.com/</loc>') && sitemapXml.includes('/privacy') && sitemapXml.includes('/terms'),
+    robotsTxt.includes('Sitemap: https://app.example.com/sitemap.xml') && /Disallow: \/admin/.test(robotsTxt) && sitemapXml.includes('<loc>https://app.example.com/</loc>') && sitemapXml.includes('/privacy') && sitemapXml.includes('/terms'),
   )
   const manifest = await (await fetch(BASE + '/manifest.webmanifest')).json()
   check('PWA manifest + service worker are served', manifest.short_name === 'Starter' && (await fetch(BASE + '/sw.js')).ok && (await fetch(BASE + '/icon-512.png')).ok)
 
+  // scaffold:analytics:start
   const ingest = await page.evaluate(async () => {
     const res = await fetch('/api/analytics/events', {
       method: 'POST',
@@ -111,6 +113,7 @@ try {
     return res.json()
   })
   check('first-party analytics ingestion works', ingest.ok === true && ingest.accepted === 1)
+  // scaffold:analytics:end
 
   await page.goto(BASE + '/login')
   await wait(800)
@@ -172,8 +175,10 @@ try {
   await page.getByRole('button', { name: `Delete ${itemTitle}` }).click()
   await page.getByText(itemTitle).waitFor({ state: 'detached', timeout: 8000 })
   check('deleting an item removes it from the list', true)
+  // scaffold:agent:start
   const agentPanel = await page.getByTestId('agent-panel').innerText()
   check('agent panel explains configuration when Agent Engine is not set', /isn’t configured on this server yet|LLM ·/.test(agentPanel), agentPanel.slice(0, 120))
+  // scaffold:agent:end
 
   await page.goto(BASE + '/settings')
   await page.getByRole('heading', { name: 'Settings' }).waitFor({ timeout: 8000 })
@@ -183,9 +188,14 @@ try {
   await page.getByRole('button', { name: /^Save settings$/ }).click()
   await page.getByText('Saved.').waitFor({ timeout: 8000 })
   check('profile settings save and show confirmation', true)
-  check('settings shows account, notifications, calendar and privacy panels', (await page.getByTestId('account-settings').count()) === 1 && (await page.getByTestId('push-settings').count()) === 1 && (await page.getByTestId('calendar-settings').count()) === 1 && (await page.getByTestId('analytics-settings').count()) === 1)
+  check('settings shows the account panel', (await page.getByTestId('account-settings').count()) === 1)
+  check('settings shows the notifications panel', (await page.getByTestId('push-settings').count()) === 1) // scaffold:push
+  check('settings shows the calendar panel', (await page.getByTestId('calendar-settings').count()) === 1) // scaffold:calendar
+  check('settings shows the analytics privacy panel', (await page.getByTestId('analytics-settings').count()) === 1) // scaffold:analytics
+  // scaffold:push:start
   const settingsText = await page.locator('body').innerText()
-  check('settings explains unconfigured push + calendar', /not configured on this server yet/i.test(settingsText))
+  check('settings explains when push reminders are not configured', /push reminders are not configured on this server yet/i.test(settingsText))
+  // scaffold:push:end
 
   await page.goto(BASE + '/')
   await page.getByRole('heading', { name: 'Dashboard' }).waitFor({ timeout: 8000 })
@@ -193,6 +203,7 @@ try {
   await page.waitForURL(BASE + '/', { timeout: 8000 })
   await wait(600)
 
+  // scaffold:oauth:start
   console.log('▸ OAuth (dev mode simulated provider)')
   {
     const oauthPage = await context.newPage()
@@ -221,6 +232,9 @@ try {
     }
   }
 
+  // scaffold:oauth:end
+
+  // scaffold:admin:start
   console.log('▸ admin console')
   {
     // Fresh context: the shared context is already signed in, and /login would show the signed-in card.
@@ -252,7 +266,7 @@ try {
     await Promise.race([dashboard.waitFor({ timeout: 8000 }).catch(() => null), denied.waitFor({ timeout: 8000 }).catch(() => null)])
     if (await dashboard.count()) {
       const text = await adminPage.locator('body').innerText()
-      check('admin console loads for the allowlisted owner', /Admin console/.test(text) && /Analytics/.test(text) && /Accounts/.test(text) && (await adminPage.getByTestId('admin-stats').count()) === 1)
+      check('admin console loads for the allowlisted owner', /Admin console/.test(text) && /Accounts/.test(text) && (await adminPage.getByTestId('admin-stats').count()) === 1)
     } else if (await denied.count()) {
       check('admin console is owner-only', !REQUIRE_ADMIN || (await adminPage.getByText(/Owner access only/i).count()) === 1, 'backend STARTER_ADMIN_EMAILS is not set to E2E_ADMIN_EMAIL')
       console.log(`  – admin dashboard not reachable (backend STARTER_ADMIN_EMAILS does not include ${ADMIN_EMAIL}) — denied view verified`)
@@ -261,6 +275,8 @@ try {
     }
     await adminContext.close()
   }
+
+  // scaffold:admin:end
 
   check('no uncaught page errors during the main flow', errors.length === 0, errors.join('; '))
 } catch (err) {

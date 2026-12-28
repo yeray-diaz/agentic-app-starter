@@ -1,7 +1,7 @@
 {
   "name": "Starter — agentic app starter",
   "short_name": "Starter",
-  "description": "A production-grade starter for agentic full-stack apps with accounts, a private workspace, push reminders and an AI agent.",
+  "description": "A production-grade agentic app with accounts, a private workspace, reminders and an AI agent.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -55,9 +55,18 @@ def test_dependency_overrides_can_replace_repo_and_clock(tmp_path):
     assert created.status_code == 201
     assert store.list("items")[0]["title"] == "Due today"
 
-    from app.services.agent.context import context
+    from app.clock import Clock
+    from app.services.items import ItemUseCases
+    from app.tenancy import run_as
 
-    with __import__("app.tenancy", fromlist=["run_as"]).run_as("local"):
+    clock = Clock()
+    clock.freeze(frozen)
+    with run_as("local"):
+        assert ItemUseCases(store, clock).stats()["dueToday"] == 1
+        # scaffold:agent:start
+        from app.services.agent.context import context
+
         snapshot = context(frozen, store)
-    assert snapshot["today"] == "2030-06-01" and snapshot["items"]["stats"]["dueToday"] == 1
+        assert snapshot["today"] == "2030-06-01" and snapshot["items"]["stats"]["dueToday"] == 1
+        # scaffold:agent:end
     assert default_repo.list_global("items") == []

@@ -1,23 +1,23 @@
 import type { ZodType } from 'zod'
 import { getToken } from './token'
 import {
-  AgentChatSchema,
-  AgentHistorySchema,
-  AgentInsightSchema,
-  AgentSnapshotSchema,
-  AgentStatusSchema,
-  AgentSummarySchema,
+  AgentChatSchema, // scaffold:agent
+  AgentHistorySchema, // scaffold:agent
+  AgentInsightSchema, // scaffold:agent
+  AgentSnapshotSchema, // scaffold:agent
+  AgentStatusSchema, // scaffold:agent
+  AgentSummarySchema, // scaffold:agent
   AuthMeSchema,
   AuthSessionSchema,
-  CalendarConnectSchema,
-  CalendarStatusSchema,
+  CalendarConnectSchema, // scaffold:calendar
+  CalendarStatusSchema, // scaffold:calendar
   ItemSchema,
-  OAuthProvidersSchema,
+  OAuthProvidersSchema, // scaffold:oauth
   OkSchema,
   PasswordChangedSchema,
-  PushPrefsSchema,
-  PushSubscriptionsOutSchema,
-  PushTestOutSchema,
+  PushPrefsSchema, // scaffold:push
+  PushSubscriptionsOutSchema, // scaffold:push
+  PushTestOutSchema, // scaffold:push
   SettingsSchema,
 } from './schemas'
 
@@ -77,16 +77,17 @@ export type Item = {
   updatedAt?: string | null
   completedAt?: string | null
 }
-export type CalendarEvent = { id: string; title: string; date: string; start: string; end: string; allDay: boolean }
-export type CalendarStatus = { provider: string; configured: boolean; connected: boolean; lastSyncedAt?: string | null; events: CalendarEvent[]; syncError?: string }
-export type PushPrefs = { configured: boolean; publicKey: string | null; enabled: boolean; time: string; timezone: string; subscriptions: number }
+export type CalendarEvent = { id: string; title: string; date: string; start: string; end: string; allDay: boolean } // scaffold:calendar
+export type CalendarStatus = { provider: string; configured: boolean; connected: boolean; lastSyncedAt?: string | null; events: CalendarEvent[]; syncError?: string } // scaffold:calendar
+export type PushPrefs = { configured: boolean; publicKey: string | null; enabled: boolean; time: string; timezone: string; subscriptions: number } // scaffold:push
 
 export type AuthUser = { id: string; email: string; name: string; hasPassword?: boolean; providers?: string[] }
 export type AuthSession = { token: string; user: AuthUser }
 export type SessionInfo = { authenticated: boolean; mode: string; required: boolean; user: AuthUser | null; isAdmin?: boolean }
-export type OAuthProviderInfo = { id: string; label: string; configured?: boolean; dev: boolean; enabled: boolean }
-export type OAuthProvidersInfo = { providers: OAuthProviderInfo[]; devMode: boolean }
+export type OAuthProviderInfo = { id: string; label: string; configured?: boolean; dev: boolean; enabled: boolean } // scaffold:oauth
+export type OAuthProvidersInfo = { providers: OAuthProviderInfo[]; devMode: boolean } // scaffold:oauth
 
+// scaffold:agent:start
 export type AgentChat = { reply: string; mode?: string }
 export type AgentMessage = { role: string; text: string; ts?: string; id?: string }
 export type AgentStatus = { mode: string; model: string | null; name?: string; notes?: number }
@@ -106,12 +107,14 @@ export type AgentSnapshot = {
   profile?: { name?: string; timezone?: string }
   items?: { stats: { total: number; open: number; done: number; overdue: number; dueToday: number }; rows: unknown[] }
 }
+// scaffold:agent:end
 
+// scaffold:admin:start
 export type AdminOverview = {
   storage: string
   schemaVersion: number
   authRequired: boolean
-  analyticsRetentionDays: number
+  analyticsRetentionDays: number // scaffold:analytics
   counts: Record<string, number>
   generatedAt: string
   appUrl: string
@@ -163,13 +166,14 @@ export type AdminAnalytics = {
   to: string
   generatedAt: string
   retentionDays: number
-  totals: { pageviews: number; events: number; visitors: number; signedInEvents: number }
+  totals: { pageviews: number; events: number; visitors: number; signedInEvents: number } // scaffold:analytics
   daily: { date: string; pageviews: number; events: number; visitors: number }[]
   pages: { path: string; pageviews: number; visitors: number }[]
   referrers: { host: string; pageviews: number }[]
   eventCounts: Record<string, number>
   breakdowns: Record<string, Record<string, Record<string, number>>>
 }
+// scaffold:admin:end
 
 // ---------------------------------------------------------------- client
 
@@ -180,8 +184,8 @@ export const api = {
     req<AuthSession>('/api/auth/register', { method: 'POST', body: JSON.stringify(body) }, AuthSessionSchema),
   authLogin: (body: { email: string; password: string }) => req<AuthSession>('/api/auth/login', { method: 'POST', body: JSON.stringify(body) }, AuthSessionSchema),
   authLogout: () => req('/api/auth/logout', { method: 'POST' }, OkSchema),
-  authProviders: () => req<OAuthProvidersInfo>('/api/auth/providers', undefined, OAuthProvidersSchema),
-  oauthStartUrl: (provider: string) => `/api/auth/oauth/${encodeURIComponent(provider)}/start`,
+  authProviders: () => req<OAuthProvidersInfo>('/api/auth/providers', undefined, OAuthProvidersSchema), // scaffold:oauth
+  oauthStartUrl: (provider: string) => `/api/auth/oauth/${encodeURIComponent(provider)}/start`, // scaffold:oauth
   changePassword: (currentPassword: string, newPassword: string) =>
     req<{ ok?: boolean; token: string }>('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }, PasswordChangedSchema),
   deleteAccount: (password = '') => req('/api/auth/me', { method: 'DELETE', body: JSON.stringify({ password }) }, OkSchema),
@@ -201,6 +205,7 @@ export const api = {
     req<Item>(`/api/items/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }, ItemSchema),
   deleteItem: (id: string) => req(`/api/items/${encodeURIComponent(id)}`, { method: 'DELETE' }, OkSchema),
 
+  // scaffold:push:start
   // ---- push reminders ----
   pushPrefs: () => req<PushPrefs>('/api/push/prefs', undefined, PushPrefsSchema),
   savePushPrefs: (body: { enabled: boolean; time: string }) => req<PushPrefs>('/api/push/prefs', { method: 'PUT', body: JSON.stringify(body) }, PushPrefsSchema),
@@ -209,13 +214,17 @@ export const api = {
   deletePushSubscription: (endpoint: string) =>
     req<{ ok: boolean; subscriptions: number }>('/api/push/subscriptions', { method: 'DELETE', body: JSON.stringify({ endpoint }) }, PushSubscriptionsOutSchema),
   testPush: () => req<{ ok: boolean; sent: number; failed: number; removed: number }>('/api/push/test', { method: 'POST' }, PushTestOutSchema),
+  // scaffold:push:end
 
+  // scaffold:calendar:start
   // ---- Google Calendar (read-only) ----
   calendarStatus: () => req<CalendarStatus>('/api/calendar/status', undefined, CalendarStatusSchema),
   calendarConnectUrl: () => req<{ url: string }>('/api/calendar/google/connect-url', { method: 'POST' }, CalendarConnectSchema),
   calendarSync: () => req<CalendarStatus>('/api/calendar/sync', { method: 'POST' }, CalendarStatusSchema),
   calendarDisconnect: () => req<CalendarStatus>('/api/calendar/disconnect', { method: 'POST' }, CalendarStatusSchema),
+  // scaffold:calendar:end
 
+  // scaffold:agent:start
   // ---- agent ----
   agentChat: (message: string, insightContext?: string) =>
     req<AgentChat>('/api/agent/chat', { method: 'POST', body: JSON.stringify(insightContext ? { message, insightContext } : { message }) }, AgentChatSchema),
@@ -230,7 +239,9 @@ export const api = {
   agentClear: () => req('/api/agent/history', { method: 'DELETE' }, OkSchema),
   agentStatus: () => req<AgentStatus>('/api/agent/status', undefined, AgentStatusSchema),
   agentSnapshot: () => req<AgentSnapshot>('/api/agent/snapshot', undefined, AgentSnapshotSchema),
+  // scaffold:agent:end
 
+  // scaffold:admin:start
   // ---- admin ----
   adminOverview: () => req<AdminOverview>('/api/admin/overview'),
   adminUsers: () => req<{ total: number; users: AdminUser[] }>('/api/admin/users'),
@@ -241,7 +252,8 @@ export const api = {
     const qs = params.toString()
     return req<{ total: number; allTotal: number; types: string[]; events: AdminEvent[] }>(`/api/admin/events${qs ? `?${qs}` : ''}`)
   },
-  adminAnalytics: (days = 7) => req<AdminAnalytics>(`/api/admin/analytics?days=${days}`),
+  adminAnalytics: (days = 7) => req<AdminAnalytics>(`/api/admin/analytics?days=${days}`), // scaffold:analytics
+  // scaffold:agent:start
   adminToolCalls: (opts: { limit?: number; tool?: string } = {}) => {
     const params = new URLSearchParams()
     if (opts.limit) params.set('limit', String(opts.limit))
@@ -249,4 +261,6 @@ export const api = {
     const qs = params.toString()
     return req<{ total: number; allTotal: number; tools: string[]; calls: AdminToolCall[] }>(`/api/admin/tool-calls${qs ? `?${qs}` : ''}`)
   },
+  // scaffold:agent:end
+  // scaffold:admin:end
 }

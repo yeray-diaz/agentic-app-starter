@@ -28,4 +28,4 @@ agentengine workspace sessions list
 
 Secrets are project/workspace-scoped in the platform (`MONGODB_URI`, `VOYAGE_API_KEY`, `LLM_API_KEY`
 for the memory service; `LLM_*` at workspace scope for the agent). `.env` and `.agentengine/` are
-gitignored; never commit secrets. See the repository root `README.md` and `SKILL.md`.
+gitignored; never commit secrets. See the repository `README.md` and `docs/customization.md`.

@@ -3,7 +3,7 @@
 Two-level Atlas Agent Engine project layout:
 
 - `project-config.yaml` — project-scoped memory configuration (Voyage embeddings + extraction LLM).
-- `agents/starter-agent/` — the LangGraph agent workspace (`agent.yaml`, `src/agent_starter_agent/`):
+- `agents/app-agent/` — the LangGraph agent workspace (`agent.yaml`, `src/agent_app/`):
   - LLM + 3 generic example tools (`list_items`, `create_item`, `remember`) + LangGraph on Atlas Agent Engine.
   - Tools call back to FastAPI `POST /api/agent/tool` with a short-lived per-invocation HS256 JWT; FastAPI owns auth, tenancy, state and the audit trail.
   - Sessions: FastAPI sends a stable `X-Session-ID` per user; the LangGraph checkpointer + platform session state preserve conversation turns; "Clear conversation" rotates the session id.
@@ -18,7 +18,7 @@ Two-level Atlas Agent Engine project layout:
 | `summary` | JSON `{headline, body, highlights[]}` | `POST /api/agent/summary` |
 | `insight` | JSON `{title, message, tone, chips[]}` | `GET /api/agent/insight` |
 
-## Commands (run from `agents/starter-agent/`)
+## Commands (run from `agents/app-agent/`)
 
 ```sh
 agentengine agent validate
@@ -39,7 +39,7 @@ callbacks reach `POST /api/agent/tool`. `.env` and `.agentengine/` are gitignore
 
 ## Changing the tools
 
-1. Edit `src/agent_starter_agent/tool_schema.py` (`TOOLS`).
+1. Edit `src/agent_app/tool_schema.py` (`TOOLS`).
 2. Implement the same names in `backend/app/services/agent/tools.py` (and declare them in
    `backend/app/services/agent/prompts.py`).
 3. Keep `SYSTEM_PROMPT` in `system_message.py` in sync with what the tools do.

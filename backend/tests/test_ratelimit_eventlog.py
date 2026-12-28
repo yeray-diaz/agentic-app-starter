@@ -19,10 +19,10 @@ def test_tick_allows_up_to_limit_then_blocks_with_retry_after():
 
 def test_classify_buckets(monkeypatch):
     assert ratelimit.classify("POST", "/api/auth/login")[0] == "auth"
-    assert ratelimit.classify("GET", "/api/auth/oauth/google/start")[0] == "oauth"
-    assert ratelimit.classify("POST", "/api/agent/chat")[0] == "agent"
-    assert ratelimit.classify("POST", "/api/agent/tool")[0] == "agent_tool"
-    assert ratelimit.classify("POST", "/api/analytics/events")[0] == "analytics"
+    assert ratelimit.classify("GET", "/api/auth/oauth/google/start")[0] == "oauth"  # scaffold:oauth
+    assert ratelimit.classify("POST", "/api/agent/chat")[0] == "agent"  # scaffold:agent
+    assert ratelimit.classify("POST", "/api/agent/tool")[0] == "agent_tool"  # scaffold:agent
+    assert ratelimit.classify("POST", "/api/analytics/events")[0] == "analytics"  # scaffold:analytics
     assert ratelimit.classify("GET", "/api/items")[0] == "api"
     monkeypatch.setenv("STARTER_RATE_LIMIT_API", "42")
     assert ratelimit.classify("GET", "/api/items")[1] == 42

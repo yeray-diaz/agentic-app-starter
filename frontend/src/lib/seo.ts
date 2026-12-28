@@ -3,7 +3,7 @@ export const SITE_URL = 'https://app.example.com'
 export const SITE_NAME = 'Starter'
 export const SITE_TITLE = 'Starter — a production-grade agentic app starter'
 export const SITE_DESCRIPTION =
-  'A production-grade starter for agentic full-stack apps: FastAPI, TanStack Start, auth, admin, analytics, a generic LangGraph agent on Atlas Agent Engine, and a deployable Docker stack.'
+  'A production-grade agentic app: FastAPI, TanStack Start, accounts and tenancy, an admin console, first-party analytics, a generic LangGraph agent on Atlas Agent Engine and a deployable Docker stack.'
 export const OG_IMAGE = `${SITE_URL}/icon-512.png`
 export const OG_IMAGE_ALT = 'Starter — agentic full-stack app starter'
 

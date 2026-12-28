@@ -1,7 +1,10 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import * as React from 'react'
 import { BrandMark } from '~/components/Brand'
-import { api, type AdminAnalytics, type AdminEvent, type AdminToolCall, type AdminUser } from '~/lib/api'
+import { api } from '~/lib/api'
+import type { AdminEvent, AdminUser } from '~/lib/api'
+import type { AdminAnalytics } from '~/lib/api' // scaffold:analytics
+import type { AdminToolCall } from '~/lib/api' // scaffold:agent
 import { signOut } from '~/lib/auth'
 import { formatApiError } from '~/lib/errors'
 import { invalidateQueries, useQuery } from '~/lib/query'
@@ -188,19 +191,19 @@ function StatCard({ label, value, sub, loading, tone = 'indigo' }: { label: stri
 }
 
 function AdminDashboard() {
-  const [days, setDays] = React.useState(7)
+  const [days, setDays] = React.useState(7) // scaffold:analytics
   const overviewQ = useQuery('admin-overview', api.adminOverview)
   const usersQ = useQuery('admin-users', api.adminUsers)
-  const analyticsQ = useQuery(`admin-analytics:${days}`, () => api.adminAnalytics(days), { staleMs: 15_000 })
+  const analyticsQ = useQuery(`admin-analytics:${days}`, () => api.adminAnalytics(days), { staleMs: 15_000 }) // scaffold:analytics
   const eventsQ = useQuery('admin-events', () => api.adminEvents({ limit: 50 }))
-  const toolCallsQ = useQuery('admin-tool-calls', () => api.adminToolCalls({ limit: 50 }))
+  const toolCallsQ = useQuery('admin-tool-calls', () => api.adminToolCalls({ limit: 50 })) // scaffold:agent
   const refresh = () => invalidateQueries('admin-')
 
   const overview = overviewQ.data
   const users: AdminUser[] = usersQ.data?.users ?? []
-  const analytics: AdminAnalytics | undefined = analyticsQ.data
+  const analytics: AdminAnalytics | undefined = analyticsQ.data // scaffold:analytics
   const events: AdminEvent[] = eventsQ.data?.events ?? []
-  const calls: AdminToolCall[] = toolCallsQ.data?.calls ?? []
+  const calls: AdminToolCall[] = toolCallsQ.data?.calls ?? [] // scaffold:agent
 
   return (
     <div data-testid="admin-dashboard" className="space-y-5">
@@ -209,8 +212,7 @@ function AdminDashboard() {
           <div className="eyebrow">Owner only</div>
           <h1 className="gradient-text mt-1 text-3xl font-black tracking-tight sm:text-4xl">Admin console</h1>
           <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-white/55">
-            Live operations view for Starter — platform analytics, domain events, accounts and the agent tool-call audit trail. Contains personal data; don’t share this
-            page or its API.
+            Live operations view for Starter — accounts, domain events and platform health. Contains personal data; don’t share this page or its API.
           </p>
         </div>
         <button onClick={refresh} className="btn btn-ghost px-3.5 py-2 text-[12px]">
@@ -227,12 +229,13 @@ function AdminDashboard() {
         <StatCard label="Users" value={overview?.counts.users} loading={!overview} sub="registered accounts" tone="indigo" />
         <StatCard label="Items" value={overview?.counts.items} loading={!overview} sub="across all tenants" tone="violet" />
         <StatCard label="Domain events" value={overview?.counts.events} loading={!overview} sub="audit log rows" tone="amber" />
-        <StatCard label="Analytics events" value={overview?.counts.analytics_events} loading={!overview} sub={`${overview?.analyticsRetentionDays ?? 180}d retention`} tone="emerald" />
-        <StatCard label="Agent tool calls" value={overview?.counts.agent_tool_calls} loading={!overview} sub="audited tool invocations" tone="violet" />
+        <StatCard label="Analytics events" value={overview?.counts.analytics_events} loading={!overview} sub={`${overview?.analyticsRetentionDays ?? 180}d retention`} tone="emerald" /> {/* scaffold:analytics */}
+        <StatCard label="Agent tool calls" value={overview?.counts.agent_tool_calls} loading={!overview} sub="audited tool invocations" tone="violet" /> {/* scaffold:agent */}
         <StatCard label="Storage" value={overview?.storage} loading={!overview} sub={overview ? `schema v${overview.schemaVersion}${overview.authRequired ? ' · auth on' : ''}` : ''} tone="slate" />
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
+        {/* scaffold:analytics:start */}
         <Panel
           title="Analytics"
           eyebrow={`Last ${days} days · UTC`}
@@ -298,6 +301,7 @@ function AdminDashboard() {
             </div>
           )}
         </Panel>
+        {/* scaffold:analytics:end */}
 
         <Panel title="Accounts" eyebrow="All tenants" testId="admin-users">
           {usersQ.error ? (
@@ -355,6 +359,7 @@ function AdminDashboard() {
           )}
         </Panel>
 
+        {/* scaffold:agent:start */}
         <Panel title="Agent tool calls" eyebrow="Tenant-scoped audit trail" testId="admin-tool-calls">
           {toolCallsQ.error ? (
             <LoadError label="tool calls" error={toolCallsQ.error} onRetry={toolCallsQ.reload} />
@@ -374,6 +379,7 @@ function AdminDashboard() {
             </ul>
           )}
         </Panel>
+        {/* scaffold:agent:end */}
       </div>
 
       <section data-testid="admin-links">

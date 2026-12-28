@@ -2,7 +2,7 @@
 
 `Item` is a deliberately tiny example domain resource: it demonstrates the repository,
 tenant scoping, use-case, router, agent-tool and UI patterns end to end. Replace it with your
-own domain models — see SKILL.md → "Replace the example domain".
+own domain models — see docs/customization.md → "Replace the example domain".
 """
 
 from __future__ import annotations

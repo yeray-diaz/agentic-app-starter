@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import * as React from 'react'
 import { api } from '~/lib/api'
-import { track } from '~/lib/analytics'
+import { track } from '~/lib/analytics' // scaffold:analytics
 import { formatAuthError } from '~/lib/auth'
 import { bus } from '~/lib/bus'
 import { clearQueryCache, useQuery } from '~/lib/query'
@@ -84,7 +84,7 @@ export function AccountSettings() {
     setDelBusy(true)
     try {
       await api.deleteAccount(hasPassword ? delPassword : '')
-      track('account_deleted')
+      track('account_deleted') // scaffold:analytics
       clearToken()
       clearQueryCache()
       bus.emit('refresh')

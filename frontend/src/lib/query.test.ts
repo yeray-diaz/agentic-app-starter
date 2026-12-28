@@ -50,6 +50,7 @@ describe('query cache', () => {
   })
 })
 
+// scaffold:agent:start
 describe('refresh event and agent insights', () => {
   it('does not invalidate agent insights on a normal refresh, only with insight: true', async () => {
     clearQueryCache()
@@ -69,3 +70,4 @@ describe('refresh event and agent insights', () => {
     expect(insightFetcher).toHaveBeenCalledTimes(2)
   })
 })
+// scaffold:agent:end

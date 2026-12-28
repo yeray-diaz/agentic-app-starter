@@ -28,6 +28,7 @@ export const ItemSchema = loose({
   completedAt: z.string().nullable().optional(),
 })
 
+// scaffold:push:start
 export const PushPrefsSchema = loose({
   configured: z.boolean(),
   publicKey: z.string().nullable(),
@@ -38,7 +39,9 @@ export const PushPrefsSchema = loose({
 })
 export const PushSubscriptionsOutSchema = loose({ ok: z.boolean(), subscriptions: z.number() })
 export const PushTestOutSchema = loose({ ok: z.boolean(), sent: z.number(), failed: z.number(), removed: z.number() })
+// scaffold:push:end
 
+// scaffold:calendar:start
 export const CalendarEventSchema = loose({
   id: z.string(),
   title: z.string(),
@@ -56,7 +59,9 @@ export const CalendarStatusSchema = loose({
   syncError: z.string().optional().default(''),
 })
 export const CalendarConnectSchema = loose({ url: z.string() })
+// scaffold:calendar:end
 
+// scaffold:agent:start
 export const AgentChatSchema = loose({ reply: z.string(), mode: z.string().optional() })
 export const AgentHistorySchema = z.array(loose({ role: z.string(), text: z.string(), ts: z.string().optional(), id: z.string().optional() }))
 export const AgentStatusSchema = loose({
@@ -86,6 +91,7 @@ export const AgentSnapshotSchema = loose({
   profile: loose({ name: z.string().optional(), timezone: z.string().optional() }).optional(),
   items: loose({ stats: loose({ total: z.number(), open: z.number(), done: z.number(), overdue: z.number(), dueToday: z.number() }), rows: z.array(z.any()) }).optional(),
 })
+// scaffold:agent:end
 
 export const AuthUserSchema = loose({
   id: z.string(),
@@ -103,6 +109,7 @@ export const AuthMeSchema = loose({
   isAdmin: z.boolean().optional(),
 })
 export const PasswordChangedSchema = loose({ ok: z.boolean().optional(), token: z.string() })
+// scaffold:oauth:start
 export const OAuthProviderSchema = loose({
   id: z.string(),
   label: z.string(),
@@ -111,3 +118,4 @@ export const OAuthProviderSchema = loose({
   enabled: z.boolean(),
 })
 export const OAuthProvidersSchema = loose({ providers: z.array(OAuthProviderSchema), devMode: z.boolean() })
+// scaffold:oauth:end

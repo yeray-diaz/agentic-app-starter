@@ -10,12 +10,25 @@ SLUG=acme; NAME=Acme; PREFIX=ACME        # lowercase slug, display name, env pre
 DOMAIN=app.example.com                   # your domain (placeholder until DNS is ready)
 ```
 
+## 0. Fast path (recommended)
+
+```sh
+# From the starter repo: copy + rename + optionally remove integrations in one deterministic step
+./scripts/scaffold.sh --name "$NAME" --slug "$SLUG" --prefix "$PREFIX_" --domain "$DOMAIN" \
+    --remove "<comma-separated integrations or all>" --dest "../$SLUG" --git-init \
+    --git-name "<GitHub name>" --git-email "<id>@users.noreply.github.com"
+(cd "../$SLUG" && ./scripts/check.sh)
+# or: copier copy --trust <starter> "../$SLUG"   (then `copier update --trust` later)
+```
+
+The manual steps below are the reference for what the script does and for changes it does not cover.
+
 ## 1. Rename
 
 ```sh
 # Where do the old names appear? (review before replacing)
 rg -l 'STARTER_' backend frontend/vite.config.ts scripts deploy .github agent-engine evals .env.example compose.yaml docs README.md SKILL.md
-rg -l 'agentic-app-starter|starter-agent|Starter' --glob '!frontend/package-lock.json' --glob '!**/node_modules/**'
+rg -l 'agentic-app-starter|app-agent|Starter' --glob '!frontend/package-lock.json' --glob '!**/node_modules/**'
 
 # Env prefix (example for macOS sed; use sed -i on Linux)
 FILES=$(rg -l 'STARTER_' backend frontend/vite.config.ts scripts deploy .github agent-engine evals .env.example compose.yaml docs README.md SKILL.md)
@@ -23,12 +36,10 @@ sed -i '' "s/STARTER_/${PREFIX}_/g" $FILES
 # Rename optional context vars in backend/app/{tenancy,repository,request_context}.py (starter_ → ${SLUG}_)
 rg -n 'starter_' backend/app
 
-# Agent Engine workspace rename
-git mv agent-engine/agents/starter-agent "agent-engine/agents/${SLUG}-agent"
-git mv "agent-engine/agents/${SLUG}-agent/src/agent_starter_agent" "agent-engine/agents/${SLUG}-agent/src/agent_${SLUG}_agent"
-# then replace agent_starter_agent → agent_${SLUG}_agent and starter-agent → ${SLUG}-agent in:
-#   agent-engine/**, evals/test_runner.py, docs, README, SKILL references
-# session id prefix: backend/app/services/agent/memory.py ("st-" → "${SLUG}-")
+# Agent Engine workspace keeps generic names (agents/app-agent, module agent_app) — nothing to move.
+# Optional: keep the generic names; no rename needed. If you do rename them, update pyproject.toml,
+# agent.yaml, agent-engine/tests/test_offline.py and evals/test_runner.py.
+# Optional session id prefix: backend/app/services/agent/memory.py ("st-" → "${SLUG}-")
 
 # Compose + Droplet paths
 #   compose.yaml: name, volumes (starter_data), images (agentic-app-starter-*)
@@ -41,7 +52,7 @@ git mv "agent-engine/agents/${SLUG}-agent/src/agent_starter_agent" "agent-engine
 rg -n "starter:|starter-shell" frontend/src frontend/public
 ```
 
-Check for leftovers: `rg -n 'STARTER_|agentic-app-starter|starter-agent' --glob '!frontend/package-lock.json' --glob '!**/node_modules/**'`.
+Check for leftovers: `rg -n 'STARTER_|agentic-app-starter|app-agent' --glob '!frontend/package-lock.json' --glob '!**/node_modules/**'`.
 
 ## 2. Branding
 

@@ -15,16 +15,21 @@ from ..tenancy import GLOBAL_COLLECTIONS
 EXPORT_EXCLUDED = {
     "users",
     "sessions",
-    "oauth_states",
-    "analytics_events",
-    "push_subscriptions",
-    "agent_insights",
-    "agent_sessions",
-    "agent_tool_calls",
-    "calendar_accounts",
+    "oauth_states",  # scaffold:oauth
+    "analytics_events",  # scaffold:analytics
+    "push_subscriptions",  # scaffold:push
+    "agent_insights",  # scaffold:agent
+    "agent_sessions",  # scaffold:agent
+    "agent_tool_calls",  # scaffold:agent
+    "calendar_accounts",  # scaffold:calendar
 }
 # Device-level notification choices survive "Start fresh" (workspace content is wiped).
-KEEP_ON_RESET = {"settings", "notification_prefs", "push_subscriptions", "calendar_accounts"}
+KEEP_ON_RESET = {
+    "settings",
+    "notification_prefs",  # scaffold:push
+    "push_subscriptions",  # scaffold:push
+    "calendar_accounts",  # scaffold:calendar
+}
 
 
 class MaintenanceUseCases:

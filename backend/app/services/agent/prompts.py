@@ -5,7 +5,7 @@ plus `remember` for durable per-user memory. The same names must exist in the Ag
 agent's `tool_schema.py` and in `tools.run_tool` — an offline test asserts they match.
 
 Add domain tools here and in `tools.py`, then mirror them in
-`agent-engine/agents/starter-agent/src/agent_starter_agent/tool_schema.py`.
+`agent-engine/agents/app-agent/src/agent_app/tool_schema.py`.
 """
 
 from __future__ import annotations

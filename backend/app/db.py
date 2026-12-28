@@ -18,19 +18,19 @@ COLLECTIONS = [
     "settings",
     "items",
     "events",
-    "analytics_events",
-    "agent_tool_calls",
-    "agent_sessions",
-    "agent_insights",
-    "agent_messages",
-    "agent_notes",
-    "calendar_accounts",
-    "notification_prefs",
-    "push_subscriptions",
+    "analytics_events",  # scaffold:analytics
+    "agent_tool_calls",  # scaffold:agent
+    "agent_sessions",  # scaffold:agent
+    "agent_insights",  # scaffold:agent
+    "agent_messages",  # scaffold:agent
+    "agent_notes",  # scaffold:agent
+    "calendar_accounts",  # scaffold:calendar
+    "notification_prefs",  # scaffold:push
+    "push_subscriptions",  # scaffold:push
     "meta",
     "users",
     "sessions",
-    "oauth_states",
+    "oauth_states",  # scaffold:oauth
 ]
 
 
@@ -89,10 +89,11 @@ class MongoStore:
         db = self._db
         db.users.create_index([("email", 1)], unique=True)
         db.sessions.create_index([("tokenHash", 1)], unique=True)
-        db.oauth_states.create_index([("state", 1)], unique=True)
+        db.oauth_states.create_index([("state", 1)], unique=True)  # scaffold:oauth
         db.items.create_index([("userId", 1), ("status", 1), ("dueDate", 1)])
         db.events.create_index([("userId", 1), ("at", -1)])
         db.events.create_index([("userId", 1), ("type", 1), ("at", -1)])
+        # scaffold:analytics:start
         # First-party analytics: expire old events automatically (TTL on the UTC timestamp).
         try:
             ttl_days = max(1, min(3650, int(os.environ.get("STARTER_ANALYTICS_RETENTION_DAYS", "180"))))
@@ -101,12 +102,15 @@ class MongoStore:
         db.analytics_events.create_index([("ts", 1)], expireAfterSeconds=ttl_days * 86400)
         db.analytics_events.create_index([("name", 1), ("at", -1)])
         db.analytics_events.create_index([("userId", 1)], sparse=True)
+        # scaffold:analytics:end
+        # scaffold:agent:start
         db.agent_tool_calls.create_index([("userId", 1), ("at", -1)])
         db.agent_tool_calls.create_index([("userId", 1), ("tool", 1), ("at", -1)])
         db.agent_sessions.create_index([("userId", 1)], unique=True)
         db.agent_insights.create_index([("userId", 1), ("surface", 1), ("entityId", 1), ("dateKey", 1)], unique=True)
         db.agent_messages.create_index([("userId", 1), ("ts", 1)])
         db.agent_notes.create_index([("userId", 1), ("createdAt", 1)])
-        db.calendar_accounts.create_index([("userId", 1)], unique=True)
-        db.notification_prefs.create_index([("userId", 1)], unique=True)
-        db.push_subscriptions.create_index([("userId", 1)])
+        # scaffold:agent:end
+        db.calendar_accounts.create_index([("userId", 1)], unique=True)  # scaffold:calendar
+        db.notification_prefs.create_index([("userId", 1)], unique=True)  # scaffold:push
+        db.push_subscriptions.create_index([("userId", 1)])  # scaffold:push

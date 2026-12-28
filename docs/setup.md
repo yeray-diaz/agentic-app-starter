@@ -126,7 +126,7 @@ Everything except the agent works without this. To enable the agent:
 # 1) Create/prepare an Atlas project with Agent Engine + a workspace; note the project id, workspace
 #    id and a service-account client id/secret.
 # 2) From the agent workspace:
-cd agent-engine/agents/starter-agent
+cd agent-engine/agents/app-agent
 agentengine agent validate
 agentengine secret set LLM_API_KEY --scope workspace
 agentengine secret set LLM_BASE_URL --scope workspace    # e.g. https://api.openai.com/v1 or https://openrouter.ai/api/v1
@@ -165,7 +165,7 @@ Notes:
 - `project-config.yaml` sets the memory extraction LLM (`provider: openai`, `model: gpt-4o-mini`,
   `api_key_secret: LLM_API_KEY`). If you use OpenRouter, set the memory extraction `base_url` to
   `https://openrouter.ai/api/v1` and the matching model there too, or keep OpenAI for memory.
-- Changing tools: edit `agent_starter_agent/tool_schema.py`, mirror in
+- Changing tools: edit `agent_app/tool_schema.py`, mirror in
   `backend/app/services/agent/{prompts,tools}.py`, update `system_message.py`, run the offline tests.
 
 ## 6. Web Push reminders (optional)
@@ -205,5 +205,8 @@ inside the single backend worker; customize the reminder condition in
 | Push reminder section says not configured | `STARTER_VAPID_PUBLIC_KEY`/`STARTER_VAPID_PRIVATE_KEY` missing. |
 | Analytics summary returns 503/401 | Set `STARTER_ANALYTICS_TOKEN` and send it as `Authorization: Bearer …` or `X-Analytics-Token`. |
 | Frontend dev server 502 | Backend not running on :8000 (or set `STARTER_API`). |
+| Frontend build fails after a dependency bump | Remove `frontend/node_modules` and run `npm install` again. |
+| Backend tests hang after changing the database | Check `MONGODB_URI` points at a reachable cluster; the app fails fast after 5 seconds. |
+| `Refusing to start` on boot | `STARTER_OAUTH_DEV=1` cannot be combined with `STARTER_REQUIRE_AUTH=1`; unset dev OAuth in production. |
 | `API contract mismatch at /api/...` | Backend response drifted from `frontend/src/lib/schemas.ts`; update the zod schema. |
 | Tests fail after changing env names | Tests set `STARTER_*` env vars in `backend/tests/conftest.py`; update the prefix there too. |

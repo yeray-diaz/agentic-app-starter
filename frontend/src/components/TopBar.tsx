@@ -33,11 +33,13 @@ export function TopBar({ children }: { children?: ReactNode }) {
         <Link to="/" className={linkCls}>
           Dashboard
         </Link>
+        {/* scaffold:admin:start */}
         {me?.isAdmin && (
           <Link to="/admin" className={linkCls} title="Owner-only operator console">
             Admin
           </Link>
         )}
+        {/* scaffold:admin:end */}
         <Link to="/settings" className={linkCls}>
           Settings
         </Link>

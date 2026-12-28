@@ -278,6 +278,7 @@ def cancel(provider: str, state: str, fallback_origin: str, repo: Repo = default
     return error_redirect(origin, "cancelled")
 
 
+# scaffold:calendar:start
 # ---------------------------------------------------------------- Google Calendar connect
 
 
@@ -367,6 +368,7 @@ def handle_calendar_callback(code: str, state: str, repo: Repo = default_repo) -
         log.warning("calendar connect failed: %s", exc)
         raise OAuthError("We couldn't connect Google Calendar — please try again", "calendar_failed") from None
     return calendar_success_redirect(origin)
+# scaffold:calendar:end
 
 
 # ---------------------------------------------------------------- provider URLs
@@ -820,6 +822,7 @@ class OAuthUseCases:
     def start_url(self, provider: str, request_base: str) -> str:
         return start_url(provider, request_base, repo=self.repo)
 
+    # scaffold:calendar:start
     def state_intent(self, state: str) -> str:
         return state_intent(state, repo=self.repo)
 
@@ -833,6 +836,7 @@ class OAuthUseCases:
         return cancel_calendar(state, fallback_origin, repo=self.repo)
 
     calendar_error_redirect = staticmethod(calendar_error_redirect)
+    # scaffold:calendar:end
 
     def cancel(self, provider: str, state: str, fallback_origin: str) -> str:
         return cancel(provider, state, fallback_origin, repo=self.repo)
