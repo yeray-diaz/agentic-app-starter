@@ -1,5 +1,5 @@
 # agentic-app-starter backend (FastAPI) — stateless API; data lives in the /data volume or MongoDB.
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
