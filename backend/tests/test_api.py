@@ -13,7 +13,8 @@ def test_health_and_ready(client):
 
     ready = client.get("/api/ready")
     assert ready.status_code == 200
-    assert ready.json()["ok"] is True and ready.json()["storage"] == "json"
+    # "json" for the fallback store, "mongo" when MONGODB_URI is set (e.g. the Mongo integration job).
+    assert ready.json()["ok"] is True and ready.json()["storage"] in ("json", "mongo")
 
 
 def test_request_id_is_echoed_and_generated(client):

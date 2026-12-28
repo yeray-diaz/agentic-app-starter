@@ -22,7 +22,7 @@ from app.services.agent.engine import agent_engine
 from app.services.agent.tools import TOOL_NAMES, run_tool
 from app.tenancy import run_as, set_auth_mode, reset_auth_mode
 
-TOOL_SECRET = "tool-secret-for-tests"
+TOOL_SECRET = "tool-secret-for-tests-0123456789abcdef"
 
 AGENT_ENV = {
     "STARTER_AGENT_ENGINE_PROJECT_ID": "proj-test",
@@ -141,7 +141,7 @@ def test_tool_callback_endpoint_enforces_jwt(client, register_user, auth_headers
     assert client.post("/api/agent/tool", json=body, headers={"Authorization": "Bearer garbage"}).status_code == 401
     assert client.post("/api/agent/tool", json=body, headers={"Authorization": "Bearer " + _tool_jwt(uid, scope="admin")}).status_code == 401
     assert client.post("/api/agent/tool", json=body, headers={"Authorization": "Bearer " + _tool_jwt(uid, exp_offset=-10)}).status_code == 401
-    assert client.post("/api/agent/tool", json=body, headers={"Authorization": "Bearer " + _tool_jwt(uid, secret="wrong-secret")}).status_code == 401
+    assert client.post("/api/agent/tool", json=body, headers={"Authorization": "Bearer " + _tool_jwt(uid, secret="wrong-secret-0123456789abcdef-0123456789")}).status_code == 401
 
     ok = client.post("/api/agent/tool", json=body, headers={"Authorization": "Bearer " + _tool_jwt(uid)})
     assert ok.status_code == 200

@@ -25,7 +25,7 @@ def test_admin_allowlist_enforces_owner_only(client, monkeypatch, register_user,
     overview = client.get("/api/admin/overview", headers=ho)
     assert overview.status_code == 200
     ov = overview.json()
-    assert ov["storage"] == "json" and ov["schemaVersion"] >= 1 and ov["authRequired"] is False
+    assert ov["storage"] in ("json", "mongo") and ov["schemaVersion"] >= 1 and ov["authRequired"] is False
     assert ov["counts"]["users"] == 2 and ov["counts"]["items"] == 1 and ov["counts"]["analytics_events"] == 1
 
     users = client.get("/api/admin/users", headers=ho).json()
