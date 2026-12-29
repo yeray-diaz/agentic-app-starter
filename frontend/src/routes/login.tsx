@@ -8,7 +8,7 @@ import { formatAuthError, signOut } from '~/lib/auth'
 import { bus } from '~/lib/bus'
 import { clearQueryCache, useQuery } from '~/lib/query'
 import { seoHead } from '~/lib/seo'
-import { clearToken, setToken } from '~/lib/token'
+import { clearToken } from '~/lib/token'
 import { detectedTimezone } from '~/lib/timezone'
 
 export const Route = createFileRoute('/login')({
@@ -58,16 +58,14 @@ function LoginPage() {
     if (typeof window === 'undefined') return
     const hash = window.location.hash
     if (hash.startsWith('#oauth_token=')) {
-      const token = decodeURIComponent(hash.slice('#oauth_token='.length))
+      // The backend already set the HttpOnly session cookie on the redirect; drop the legacy
+      // fragment token and continue into the app.
       window.history.replaceState(null, '', window.location.pathname)
-      if (token) {
-        setToken(token)
-        track('auth_completed', { method: 'oauth', mode: 'oauth' }) // scaffold:analytics
-        clearQueryCache()
-        bus.emit('refresh')
-        window.location.assign('/')
-        return
-      }
+      track('auth_completed', { method: 'oauth', mode: 'oauth' }) // scaffold:analytics
+      clearQueryCache()
+      bus.emit('refresh')
+      window.location.assign('/')
+      return
     }
     const params = new URLSearchParams(window.location.search)
     const code = params.get('oauth_error')
@@ -101,7 +99,6 @@ function LoginPage() {
               name: name.trim(),
               timezone: detectedTimezone(),
             })
-      setToken(res.token)
       track('auth_completed', { method: 'email', mode }) // scaffold:analytics
       clearQueryCache()
       bus.emit('refresh')

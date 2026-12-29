@@ -82,5 +82,6 @@ def test_item_mutations_publish_domain_events(client, register_user, auth_header
 
     filtered = client.get("/api/events?type=ItemDeleted", headers=h).json()
     assert [e["type"] for e in filtered] == ["ItemDeleted"]
-    # Local workspace sees none of Alice's events.
+    # Local workspace (no Authorization header, no session cookie) sees none of Alice's events.
+    client.cookies.clear()
     assert client.get("/api/events").json() == []

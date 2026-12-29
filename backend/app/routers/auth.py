@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import urllib.parse  # scaffold:oauth
 
-from fastapi import APIRouter, Body, Depends, Request
+from fastapi import APIRouter, Body, Depends, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse  # scaffold:oauth
 from pydantic import BaseModel
 
@@ -46,7 +46,12 @@ class ChangePasswordIn(BaseModel):
 
 def _token_from(request: Request) -> str:
     auth = request.headers.get("authorization", "")
-    return auth[7:] if auth.lower().startswith("bearer ") else request.headers.get("x-api-key", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:]
+    api_key = request.headers.get("x-api-key", "")
+    if api_key:
+        return api_key
+    return request.cookies.get(auth_service.session_cookie_name(), "")
 
 
 # scaffold:oauth:start
@@ -66,18 +71,23 @@ async def _form(request: Request) -> dict[str, str]:
 
 
 @router.post("/register", status_code=201)
-def register(body: RegisterIn, auth: AuthUseCasesDep) -> dict:
-    return auth.register(body.email, body.password, body.name, body.timezone)
+def register(body: RegisterIn, request: Request, response: Response, auth: AuthUseCasesDep) -> dict:
+    result = auth.register(body.email, body.password, body.name, body.timezone)
+    auth_service.set_session_cookie(response, request, result["token"])
+    return result
 
 
 @router.post("/login")
-def login(body: LoginIn, auth: AuthUseCasesDep) -> dict:
-    return auth.login(body.email, body.password)
+def login(body: LoginIn, request: Request, response: Response, auth: AuthUseCasesDep) -> dict:
+    result = auth.login(body.email, body.password)
+    auth_service.set_session_cookie(response, request, result["token"])
+    return result
 
 
 @router.post("/logout", response_model=OkResponse, dependencies=[Depends(require_principal)])
-def logout(request: Request, auth: AuthUseCasesDep) -> dict:
+def logout(request: Request, response: Response, auth: AuthUseCasesDep) -> dict:
     auth.logout(_token_from(request))
+    auth_service.clear_session_cookie(response, request)
     return {"ok": True}
 
 
@@ -93,16 +103,18 @@ def me(principal: OptionalPrincipalDep) -> dict:
 
 
 @router.post("/change-password")
-def change_password(body: ChangePasswordIn, principal: SessionDep, auth: AuthUseCasesDep) -> dict:
+def change_password(body: ChangePasswordIn, request: Request, response: Response, principal: SessionDep, auth: AuthUseCasesDep) -> dict:
     token = auth.change_password(principal.user_id, body.currentPassword, body.newPassword)
+    auth_service.set_session_cookie(response, request, token)
     return {"ok": True, "token": token}
 
 
 @router.delete("/me", response_model=OkResponse)
-def delete_me(principal: PrincipalDep, auth: AuthUseCasesDep, body: PasswordIn | None = Body(default=None)) -> dict:
+def delete_me(request: Request, response: Response, principal: PrincipalDep, auth: AuthUseCasesDep, body: PasswordIn | None = Body(default=None)) -> dict:
     if principal.mode != "session":
         raise ValidationError("Sign in with an account to delete it (the local workspace can't be deleted)")
     auth.delete_account(principal.user_id, body.password if body else "")
+    auth_service.clear_session_cookie(response, request)
     return {"ok": True}
 
 
@@ -125,6 +137,16 @@ def oauth_start(provider: str, request: Request, oauth: OAuthUseCasesDep) -> Red
     except OAuthError as e:
         target = oauth.error_redirect(fallback, e.code)
     return RedirectResponse(target, status_code=302)
+
+
+def _redirect_with_session_cookie(target: str, request: Request, status_code: int = 303) -> RedirectResponse:
+    response = RedirectResponse(target, status_code=status_code)
+    parsed = urllib.parse.urlsplit(target)
+    fragment = urllib.parse.parse_qs(parsed.fragment)
+    token = (fragment.get("oauth_token") or [""])[0]
+    if token:
+        auth_service.set_session_cookie(response, request, token)
+    return response
 
 
 def _finish_oauth(oauth: OAuthUseCasesDep, request: Request, provider: str, code: str, state: str, user_json=None, error: str = "") -> RedirectResponse:
@@ -155,7 +177,7 @@ def _finish_oauth(oauth: OAuthUseCasesDep, request: Request, provider: str, code
     except Exception:  # noqa: BLE001
         log.exception("unexpected oauth callback failure for %s", provider)
         target = oauth.error_redirect(origin, "failed")
-    return RedirectResponse(target, status_code=303)
+    return _redirect_with_session_cookie(target, request, 303)
 
 
 @router.get("/oauth/{provider}/callback")
@@ -202,7 +224,7 @@ async def oauth_dev_complete(provider: str, request: Request, oauth: OAuthUseCas
         target = oauth.dev_complete(provider, state, form.get("email", ""), form.get("name", ""), form.get("timezone", ""))
     except OAuthError as e:
         target = oauth.error_redirect(origin, e.code)
-    return RedirectResponse(target, status_code=303)
+    return _redirect_with_session_cookie(target, request, 303)
 
 
 @router.get("/oauth/{provider}/dev/cancel")

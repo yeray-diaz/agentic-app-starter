@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearQueryCache } from '~/lib/query'
+import { renderWithQuery } from '~/test-utils'
 
 const apiMock = vi.hoisted(() => ({
   pushPrefs: vi.fn(),
@@ -29,7 +30,7 @@ describe('PushSettings', () => {
   it('explains when push is not configured and when the agent is unavailable', async () => {
     apiMock.pushPrefs.mockResolvedValue({ ...base, configured: false, publicKey: null })
     apiMock.agentStatus.mockResolvedValue({ mode: 'unconfigured', model: null }) // scaffold:agent
-    render(<PushSettings />)
+    renderWithQuery(<PushSettings />)
     await waitFor(() => expect(screen.getByText(/not configured on this server yet/i)).toBeTruthy())
     expect(screen.getByText(/LLM not configured/i)).toBeTruthy() // scaffold:agent
     expect(screen.queryByRole('button', { name: /Enable reminder/i })).toBeNull()
@@ -38,7 +39,7 @@ describe('PushSettings', () => {
 
   it('reports unsupported browsers instead of failing when enabling a reminder', async () => {
     apiMock.pushPrefs.mockResolvedValue(base)
-    render(<PushSettings />)
+    renderWithQuery(<PushSettings />)
     const enable = await screen.findByRole('button', { name: /Enable reminder/i })
     fireEvent.click(enable)
     await waitFor(() => expect(screen.getByText(/no service worker support|does not support Web Push/i)).toBeTruthy())
@@ -49,7 +50,7 @@ describe('PushSettings', () => {
     apiMock.pushPrefs.mockResolvedValue({ ...base, enabled: true, subscriptions: 1 })
     apiMock.savePushPrefs.mockResolvedValue({ ...base, enabled: true, time: '18:00', subscriptions: 1 })
     apiMock.testPush.mockResolvedValue({ ok: true, sent: 1, failed: 0, removed: 0 })
-    render(<PushSettings />)
+    renderWithQuery(<PushSettings />)
     expect(await screen.findByRole('button', { name: /Turn reminder off/i })).toBeTruthy()
     expect(screen.getByText(/1 browser subscribed/i)).toBeTruthy()
     expect(screen.getByText(/LLM · test-model/i)).toBeTruthy() // scaffold:agent
@@ -68,7 +69,7 @@ describe('PushSettings', () => {
     apiMock.pushPrefs.mockResolvedValue({ ...base, enabled: true, subscriptions: 1 })
     apiMock.savePushPrefs.mockResolvedValue({ ...base, enabled: false })
     apiMock.deletePushSubscription.mockResolvedValue({ ok: true, subscriptions: 0 })
-    render(<PushSettings />)
+    renderWithQuery(<PushSettings />)
     const off = await screen.findByRole('button', { name: /Turn reminder off/i })
     fireEvent.click(off)
     await waitFor(() => expect(apiMock.savePushPrefs).toHaveBeenCalledWith({ enabled: false, time: '09:00' }))

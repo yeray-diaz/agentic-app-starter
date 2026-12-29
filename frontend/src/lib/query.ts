@@ -1,130 +1,110 @@
 /**
- * Tiny query cache + `useQuery` hook.
+ * TanStack Query integration layer.
  *
- * - dedupes concurrent fetches for the same key
- * - serves cached data while it is fresh (staleMs) instead of re-fetching on every mount
- * - `invalidateQueries()` marks entries stale; anything subscribed re-fetches
- * - the global `refresh` event on the bus invalidates everything (except agent insights unless
- *   `{ insight: true }` is passed, since those are cached per user/surface/state/time-bucket)
+ * All server state is cached by @tanstack/react-query. This module keeps the small
+ * string-keyed API used across the components while route loaders prefetch the same keys:
+ *
+ *   context.queryClient.ensureQueryData(queryOptions('items', api.items))
+ *   const { data } = useQuery('items', api.items)   // hydrated from SSR, no duplicate fetch
+ *
+ * `invalidateQueries(prefix)` invalidates every key whose first element starts with the
+ * prefix (keys are `[stringKey]`). The global `refresh` bus event invalidates everything,
+ * except cached agent insights unless `{ insight: true }` is passed.
  */
-import { useCallback, useEffect, useReducer, useRef } from 'react'
+import { QueryClient, useQuery as useReactQuery } from '@tanstack/react-query'
+import { useCallback } from 'react'
 import { bus } from './bus'
 
-type Entry = {
-  data: unknown
-  error: string
-  loading: boolean
-  updated: number
-  promise: Promise<unknown> | null
-  subscribers: Set<(refetch: boolean) => void>
-}
-
-const cache = new Map<string, Entry>()
 const DEFAULT_STALE_MS = 30_000
+let activeClient: QueryClient | null = null
 
-function entryFor(key: string): Entry {
-  let e = cache.get(key)
-  if (!e) {
-    e = { data: undefined, error: '', loading: false, updated: 0, promise: null, subscribers: new Set() }
-    cache.set(key, e)
-  }
-  return e
+export function createQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: DEFAULT_STALE_MS,
+        retry: false,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+      },
+      mutations: { retry: false },
+    },
+  })
 }
 
-/**
- * Tell subscribers an entry changed. `refetch=true` is only for explicit invalidation;
- * normal completion notifications just re-render (otherwise a failed fetch would loop forever).
- */
-function notify(e: Entry, refetch = false) {
-  e.subscribers.forEach((fn) => fn(refetch))
+/** Register the client-side QueryClient so non-React helpers can invalidate/read it. */
+export function setActiveQueryClient(client: QueryClient): void {
+  activeClient = client
 }
 
-/** Fetch `key` through the cache. Returns cached data when fresh; dedupes in-flight requests. */
-export function fetchQuery<T>(key: string, fetcher: () => Promise<T>, staleMs: number = DEFAULT_STALE_MS): Promise<T> {
-  const e = entryFor(key)
-  if (e.data !== undefined && Date.now() - e.updated < staleMs) return Promise.resolve(e.data as T)
-  if (e.promise) return e.promise as Promise<T>
-  e.loading = true
-  e.error = ''
-  const p = Promise.resolve()
-    .then(fetcher)
-    .then((data) => {
-      e.data = data
-      e.error = ''
-      e.updated = Date.now()
-      return data
-    })
-    .catch((err) => {
-      e.error = String(err)
-      throw err
-    })
-    .finally(() => {
-      e.loading = false
-      e.promise = null
-      notify(e)
-    })
-  e.promise = p
-  notify(e)
-  return p
+function client(): QueryClient {
+  if (!activeClient) activeClient = createQueryClient()
+  return activeClient
+}
+
+export function queryKey(key: string): [string] {
+  return [key]
+}
+
+export function queryOptions<T>(key: string, fetcher: () => Promise<T>, staleMs: number = DEFAULT_STALE_MS) {
+  return { queryKey: queryKey(key), queryFn: fetcher, staleTime: staleMs } as const
+}
+
+function errorText(error: unknown): string {
+  if (!error) return ''
+  if (error instanceof Error) return error.message
+  return String(error)
+}
+
+export async function fetchQuery<T>(key: string, fetcher: () => Promise<T>, staleMs: number = DEFAULT_STALE_MS): Promise<T> {
+  return client().fetchQuery<T>(queryOptions(key, fetcher, staleMs))
 }
 
 export function invalidateQueries(prefix = ''): void {
-  for (const [key, e] of cache) {
-    if (key.startsWith(prefix)) {
-      e.updated = 0
-      notify(e, true)
-    }
-  }
+  void client().invalidateQueries({
+    predicate: (query) => String(query.queryKey[0] ?? '').startsWith(prefix),
+  })
 }
 
 export function getQueryState<T>(key: string): { data: T | undefined; error: string; loading: boolean } {
-  const e = cache.get(key)
-  return { data: e?.data as T | undefined, error: e?.error ?? '', loading: !!e?.loading }
+  const state = client().getQueryState<T>(queryKey(key))
+  return {
+    data: state?.data,
+    error: errorText(state?.error),
+    loading: Boolean(state && state.fetchStatus === 'fetching' && state.data === undefined),
+  }
 }
 
 export function clearQueryCache(): void {
-  cache.clear()
+  client().clear()
 }
 
 bus.on('refresh', (payload) => {
   const includeInsight = Boolean(payload && payload.insight) // scaffold:agent
-  for (const [key, e] of cache) {
-    if (!includeInsight && key.startsWith('agent-insight:')) continue // scaffold:agent
-    e.updated = 0
-    notify(e, true)
-  }
+  void client().invalidateQueries({
+    predicate: (query) => {
+      const key = String(query.queryKey[0] ?? '')
+      if (!includeInsight && key.startsWith('agent-insight:')) return false // scaffold:agent
+      return true
+    },
+  })
 })
 
 export function useQuery<T>(key: string | null, fetcher: () => Promise<T>, opts: { staleMs?: number } = {}) {
-  const staleMs = opts.staleMs ?? DEFAULT_STALE_MS
-  const fetcherRef = useRef(fetcher)
-  fetcherRef.current = fetcher
-  const [, force] = useReducer((x: number) => x + 1, 0)
-
-  useEffect(() => {
-    if (!key) return
-    const e = entryFor(key)
-    const run = () => {
-      fetchQuery(key, () => fetcherRef.current(), staleMs)
-        .then(() => force())
-        .catch(() => force())
-    }
-    const subscriber = (refetch: boolean) => {
-      force()
-      if (refetch) run()
-    }
-    e.subscribers.add(subscriber)
-    run()
-    return () => {
-      e.subscribers.delete(subscriber)
-    }
-  }, [key, staleMs])
-
+  const query = useReactQuery<T>({
+    queryKey: queryKey(key ?? '__disabled__'),
+    queryFn: fetcher,
+    enabled: key !== null,
+    staleTime: opts.staleMs ?? DEFAULT_STALE_MS,
+    retry: false,
+  })
   const reload = useCallback(() => {
-    if (!key) return
-    invalidateQueries(key)
+    if (key) void client().invalidateQueries({ queryKey: queryKey(key) })
   }, [key])
-
-  const state = key ? getQueryState<T>(key) : { data: undefined, error: '', loading: false }
-  return { ...state, reload }
+  return {
+    data: key ? query.data : undefined,
+    error: query.error ? errorText(query.error) : '',
+    loading: key ? query.isLoading || (query.isFetching && query.data === undefined) : false,
+    reload,
+  }
 }

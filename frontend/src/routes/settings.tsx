@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute, Link, redirect } from '@tanstack/react-router'
 import * as React from 'react'
 import { AccountSettings } from '~/components/AccountSettings'
 import { GoogleCalendarSettings } from '~/components/GoogleCalendarSettings' // scaffold:calendar
@@ -8,17 +8,27 @@ import { TopBar } from '~/components/TopBar'
 import { api } from '~/lib/api'
 import { analyticsOptedOut, setAnalyticsOptOut, track } from '~/lib/analytics' // scaffold:analytics
 import { formatAuthError } from '~/lib/auth'
-import { invalidateQueries } from '~/lib/query'
+import { invalidateQueries, queryOptions, useQuery } from '~/lib/query'
 import { detectedTimezone } from '~/lib/timezone'
 
 export const Route = createFileRoute('/settings')({
+  beforeLoad: async () => {
+    const me = await api.authMe()
+    if (me.required && !me.authenticated) throw redirect({ to: '/login' })
+  },
+  loader: async ({ context }) => {
+    await Promise.all([
+      context.queryClient.ensureQueryData(queryOptions('auth-me', api.authMe)),
+      context.queryClient.ensureQueryData(queryOptions('settings', api.settings)),
+    ])
+    return null
+  },
   component: SettingsPage,
 })
 
 function SettingsPage() {
+  const { data: settingsData, error: settingsError, reload: reloadSettings } = useQuery('settings', api.settings)
   const [form, setForm] = React.useState({ name: '', timezone: detectedTimezone() })
-  const [loaded, setLoaded] = React.useState(false)
-  const [loadError, setLoadError] = React.useState('')
   const [msg, setMsg] = React.useState('')
   const [saved, setSaved] = React.useState(false)
   // scaffold:analytics:start
@@ -29,20 +39,13 @@ function SettingsPage() {
   }, [])
   // scaffold:analytics:end
 
-  const loadSettings = React.useCallback(() => {
-    setLoadError('')
-    api
-      .settings()
-      .then((s) => {
-        setForm({ name: s.name || '', timezone: s.timezone || detectedTimezone() })
-        setLoaded(true)
-      })
-      .catch((e) => setLoadError(formatAuthError(e)))
-  }, [])
-
   React.useEffect(() => {
-    loadSettings()
-  }, [loadSettings])
+    if (settingsData) setForm({ name: settingsData.name || '', timezone: settingsData.timezone || detectedTimezone() })
+  }, [settingsData])
+
+  const loaded = settingsData !== undefined
+  const loadError = settingsError ? formatAuthError(settingsError) : ''
+  const loadSettings = reloadSettings
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()

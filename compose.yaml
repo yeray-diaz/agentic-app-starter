@@ -30,6 +30,8 @@ services:
       context: ./frontend
     image: ${FRONTEND_IMAGE:-agentic-app-starter-frontend:latest}
     restart: unless-stopped
+    environment:
+      STARTER_API_INTERNAL_URL: http://backend:8000
     expose:
       - "3000"
 

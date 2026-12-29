@@ -30,22 +30,27 @@ public deployment.
   api_key|private_key` and bounds payload sizes. Access logs contain method, path, status, duration
   and request id — not bodies or tokens. Tool-call audit arguments pass through the same sanitizer.
 - **Never log** plaintext tokens, OAuth codes, passwords, tool JWTs or encryption keys. OAuth
-  callback tokens travel in the URL fragment (not sent to servers, not in Referer).
+  callbacks set the session cookie server-side; the legacy URL fragment token is consumed once and
+  stripped by the login page.
 
 ## Authentication & sessions
 
 - Passwords: PBKDF2-HMAC-SHA256, 210,000 iterations, 16-byte per-user salt, constant-time comparison.
   Minimum 8 characters, maximum 200. Login timing is equalised with a dummy hash for unknown or
   social-only accounts.
-- Sessions: 32 random bytes (urlsafe), returned once to the client; only the SHA-256 hash is stored
-  in `sessions.tokenHash` (unique index). 30-day sliding expiry. Logout deletes the session; password
-  change deletes all sessions and issues a new token; account deletion removes sessions and
-  workspace documents.
-- Session tokens live in `localStorage` (`starter:token`). This is simple and works with the SSR
-  shell, but any XSS would be able to read them — the CSP and React's escaping are the main
-  defences. If you need stronger isolation, move sessions to `HttpOnly; Secure; SameSite=Lax`
-  cookies and add CSRF protection (the API uses bearer tokens today, so the change is contained in
-  `frontend/src/lib/token.ts` + `api.ts` and `backend/app/dependencies.py`).
+- Sessions: 32 random bytes (urlsafe), set once by the auth endpoints as an `HttpOnly;
+  SameSite=Lax` cookie (`Secure` in HTTPS production via forwarded scheme or
+  `STARTER_COOKIE_SECURE=1`); only the SHA-256 hash is stored in `sessions.tokenHash` (unique
+  index). 30-day sliding expiry. Logout deletes the session and clears the cookie; password change
+  deletes all sessions and sets a fresh cookie; account deletion removes sessions and workspace
+  documents.
+- Session tokens are not readable by JavaScript (`frontend/src/lib/token.ts` is a compatibility
+  shim that only clears legacy `localStorage["starter:token"]` values). Mutating APIs remain
+  same-origin and cookie-authenticated (`SameSite=Lax`; CORS is restricted to `STARTER_APP_URL`);
+  `Authorization: Bearer` stays supported for scripts/agent callbacks. During SSR, route loaders
+  forward the incoming `Cookie` header to the internal backend (`STARTER_API_INTERNAL_URL`) to
+  prefetch TanStack Query data; the browser then reuses the hydrated cache with same-origin
+  `credentials: 'include'` requests.
 - **Static service token** (`STARTER_API_TOKEN`): optional, grants the implicit `local` workspace.
   Leave it unset in a public auth-required deployment. When set, local mode is refused unless the
   token is presented. Never expose it to the browser.

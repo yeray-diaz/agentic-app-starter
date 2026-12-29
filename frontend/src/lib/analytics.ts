@@ -9,7 +9,6 @@
  * - Never pass emails, passwords, item titles or agent messages as props.
  */
 
-import { getToken } from './token'
 
 export type AnalyticsProps = Record<string, string | number | boolean>
 
@@ -98,9 +97,7 @@ export function normalizeAnalyticsPath(pathname: string): string {
 function send(event: { name: AnalyticsEventName; path: string; referrer?: string; props: AnalyticsProps }): void {
   if (!analyticsAllowed()) return
   try {
-    const token = getToken()
     const headers: Record<string, string> = { 'content-type': 'application/json' }
-    if (token) headers.authorization = `Bearer ${token}`
     const payload = {
       events: [
         {
@@ -112,7 +109,7 @@ function send(event: { name: AnalyticsEventName; path: string; referrer?: string
         },
       ],
     }
-    void fetch(EVENTS_URL, { method: 'POST', headers, body: JSON.stringify(payload), keepalive: true }).catch(() => {
+    void fetch(EVENTS_URL, { method: 'POST', headers, body: JSON.stringify(payload), credentials: 'include', keepalive: true }).catch(() => {
       /* analytics must never affect the app */
     })
   } catch {

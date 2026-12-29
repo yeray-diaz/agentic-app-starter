@@ -36,6 +36,7 @@ STARTER_OAUTH_DEV=1 STARTER_ADMIN_EMAILS=you@example.com \
 cd frontend
 npm install
 npm run dev        # http://localhost:5173, proxies /api/* to 127.0.0.1:8000 (override with STARTER_API=...)
+# SSR loaders call the backend directly too; if it is not on 127.0.0.1:8000 set STARTER_API_INTERNAL_URL=http://127.0.0.1:<port>
 ```
 
 ```sh

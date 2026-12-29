@@ -32,10 +32,11 @@ are configured and `STARTER_REMINDER_LOOP` is not `0`. Uvicorn serves the module
    required). Production is same-origin through Caddy so CORS is not needed.
 3. **Dependencies** (`app/dependencies.py`):
    - `get_repo` / `get_clock` read `app.state` (overridable in tests).
-   - `optional_principal` / `require_principal` resolve the bearer token (or `X-API-Key`) to a
-     session user, the static service token (`STARTER_API_TOKEN`, maps to the `local` workspace) or
-     the implicit `local` user; they enforce `STARTER_REQUIRE_AUTH`, then bind `user_id`, auth mode
-     and the request repository into context variables for the whole request.
+   - `optional_principal` / `require_principal` resolve the HttpOnly session cookie (or a Bearer
+     token / `X-API-Key` for scripts and agent callbacks) to a session user, the static service
+     token (`STARTER_API_TOKEN`, maps to the `local` workspace) or the implicit `local` user; they
+     enforce `STARTER_REQUIRE_AUTH`, then bind `user_id`, auth mode and the request repository into
+     context variables for the whole request.
    - `require_session` narrows to real account sessions; `require_admin` narrows to sessions whose
      email is in `STARTER_ADMIN_EMAILS`.
    - Use-case providers construct services with the request repository/clock (FastAPI DI).
@@ -71,16 +72,20 @@ are configured and `STARTER_REMINDER_LOOP` is not `0`. Uvicorn serves the module
 ### Auth (`services/auth.py`, `services/oauth.py`, `routers/auth.py`)
 
 - Passwords: PBKDF2-HMAC-SHA256, 210k iterations, 16-byte random salt, constant-time compare.
-- Sessions: 32-byte urlsafe token returned once; only its SHA-256 hash is stored; 30-day sliding
-  expiry (write at most hourly); logout deletes; password change rotates every session; expired
-  sessions are cleaned opportunistically.
+- Sessions: 32-byte urlsafe token set once as an `HttpOnly; SameSite=Lax` cookie (name
+  `STARTER_SESSION_COOKIE`, default `starter_session`; `Secure` derived from the forwarded HTTPS
+  scheme or forced with `STARTER_COOKIE_SECURE=1`); only its SHA-256 hash is stored; 30-day sliding
+  expiry (write at most hourly); logout deletes; password change rotates every session and resets the
+  cookie; expired sessions are cleaned opportunistically. Auth responses still include the token in
+  JSON and the API still accepts `Authorization: Bearer` for scripts/agent callbacks.
 - Registration creates the account and a tenant `settings` row (`onboarded: false`). Optional cap
   with `STARTER_MAX_USERS`.
 - OAuth (Google, Apple): server-side authorization-code flow. Single-use, 10-minute state stored in
   `oauth_states` and bound to provider + intent (`login` or `calendar`). Apple uses an ES256 client
   secret signed with the `.p8` key, a nonce in the id_token, and JWKS verification. Google exchanges
-  the code server-side and reads the profile from the userinfo endpoint. The callback redirects to
-  `<frontend>/login#oauth_token=<token>` (fragment: never sent to servers or logs).
+  the code server-side and reads the profile from the userinfo endpoint. The callback sets the
+  session cookie and redirects to `<frontend>/login` (legacy `#oauth_token=` fragments are consumed
+  once and stripped by the login page).
 - **Account linking / pre-hijack guard**: an already-linked subject signs in directly. Otherwise
   only verified provider emails link to existing accounts, and only when that account was itself
   created by/verified with a provider (`emailVerified` or existing `oauth`). Password accounts are
@@ -230,6 +235,9 @@ The graph is `agent ↔ tools` compiled with `app.checkpointer()`. The payload �
 | `STARTER_MAX_USERS` | unlimited | Cap total accounts |
 | `STARTER_ADMIN_EMAILS` | empty (disabled) | Comma-separated admin allowlist for `/admin` and `/api/admin/*` |
 | `STARTER_APP_URL` | — | Public origin(s), comma-separated: CORS + OAuth redirects + tool endpoint |
+| `STARTER_SESSION_COOKIE` | `starter_session` | HttpOnly session cookie name |
+| `STARTER_COOKIE_SECURE` | from forwarded scheme | Force `Secure` on session cookies (set `1` in HTTPS production) |
+| `STARTER_API_INTERNAL_URL` | `STARTER_API` / `http://127.0.0.1:8000` | Frontend SSR base URL for backend calls (compose sets `http://backend:8000`) |
 | `STARTER_OAUTH_DEV` | off | Local-only simulated Google/Apple consent |
 | `STARTER_GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI` | — | Google OAuth (+ Calendar) |
 | `STARTER_APPLE_CLIENT_ID/TEAM_ID/KEY_ID/PRIVATE_KEY(_PATH)/REDIRECT_URI` | — | Sign in with Apple |

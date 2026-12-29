@@ -124,3 +124,42 @@ def test_expired_session_is_rejected_and_cleaned(client, register_user, auth_hea
         repo.update("sessions", s["id"], {"expiresAt": "2000-01-01T00:00:00+00:00"})
     assert client.get("/api/auth/me", headers=auth_headers(user["token"])).json()["mode"] == "invalid"
     assert repo.list_global("sessions") == []
+
+
+def test_session_cookie_auth_register_me_logout(client, monkeypatch):
+    from app.services.auth import session_cookie_name
+
+    monkeypatch.setenv("STARTER_REQUIRE_AUTH", "1")
+
+    res = client.post("/api/auth/register", json={"email": "cookie@example.com", "password": "password-123", "name": "Cookie"})
+    assert res.status_code == 201
+    set_cookie = res.headers.get("set-cookie", "")
+    assert session_cookie_name() + "=" in set_cookie and "httponly" in set_cookie.lower() and "samesite=lax" in set_cookie.lower()
+    assert client.cookies.get(session_cookie_name())
+
+    me = client.get("/api/auth/me").json()
+    assert me["authenticated"] is True and me["mode"] == "session" and me["user"]["email"] == "cookie@example.com"
+    assert client.get("/api/items").status_code == 200
+
+    # Logout clears the cookie and protected access.
+    out = client.post("/api/auth/logout")
+    assert out.status_code == 200 and "set-cookie" in out.headers
+    assert not client.cookies.get(session_cookie_name())
+    assert client.get("/api/items").status_code == 401
+
+
+def test_oauth_dev_sets_session_cookie(client, monkeypatch):
+    import urllib.parse
+    from app.services.auth import session_cookie_name
+
+    monkeypatch.setenv("STARTER_OAUTH_DEV", "1")
+    start = client.get("/api/auth/oauth/google/start", follow_redirects=False)
+    assert start.status_code == 302
+    location = start.headers["location"]
+    state = urllib.parse.parse_qs(urllib.parse.urlsplit(location).query)["state"][0]
+    done = client.post("/api/auth/oauth/google/dev", data={"state": state, "email": "oauth-cookie@example.com"}, follow_redirects=False)
+    assert done.status_code == 303
+    assert "oauth_token=" in done.headers.get("location", "")
+    assert session_cookie_name() + "=" in done.headers.get("set-cookie", "")
+    me = client.get("/api/auth/me").json()
+    assert me["authenticated"] is True and me["user"]["email"] == "oauth-cookie@example.com"

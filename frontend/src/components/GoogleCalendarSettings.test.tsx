@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearQueryCache } from '~/lib/query'
+import { renderWithQuery } from '~/test-utils'
 
 const apiMock = vi.hoisted(() => ({
   calendarStatus: vi.fn(),
@@ -26,8 +27,9 @@ describe('GoogleCalendarSettings', () => {
   it('offers connect when not connected and shows a friendly error if connect fails', async () => {
     apiMock.calendarStatus.mockResolvedValue(base)
     apiMock.calendarConnectUrl.mockRejectedValueOnce(new Error('400: Google Calendar isn’t configured on this server'))
-    render(<GoogleCalendarSettings />)
+    renderWithQuery(<GoogleCalendarSettings />)
     const btn = await screen.findByRole('button', { name: /Connect Google Calendar/i })
+    await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(btn)
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('configured'))
   })
@@ -45,7 +47,7 @@ describe('GoogleCalendarSettings', () => {
     apiMock.calendarSync.mockResolvedValue({ ...base, connected: true, events: [] })
     apiMock.calendarDisconnect.mockResolvedValue(base)
     vi.spyOn(window, 'confirm').mockReturnValue(true)
-    render(<GoogleCalendarSettings />)
+    renderWithQuery(<GoogleCalendarSettings />)
     await waitFor(() => expect(screen.getByText('Design review')).toBeTruthy())
     expect(screen.getByText('10:00–11:00')).toBeTruthy()
     expect(screen.getByText('All day')).toBeTruthy()
@@ -64,14 +66,14 @@ describe('GoogleCalendarSettings', () => {
       connected: true,
       syncError: 'Google Calendar API is disabled. Enable it at https://console.developers.google.com/apis/api/calendar-json.googleapis.com/overview?project=123 then press Sync now.',
     })
-    render(<GoogleCalendarSettings />)
+    renderWithQuery(<GoogleCalendarSettings />)
     const link = await screen.findByRole('link', { name: /console\.developers\.google\.com/ })
     expect(link.getAttribute('href')).toContain('project=123')
   })
 
   it('explains when Google Calendar is not configured on the server', async () => {
     apiMock.calendarStatus.mockResolvedValue({ ...base, configured: false })
-    render(<GoogleCalendarSettings />)
+    renderWithQuery(<GoogleCalendarSettings />)
     await waitFor(() => expect(screen.getByText(/isn’t configured on this server/i)).toBeTruthy())
     expect(screen.queryByRole('button', { name: /Connect Google Calendar/i })).toBeNull()
   })

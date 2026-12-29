@@ -20,7 +20,7 @@ it with your own.
 | Area | What you get |
 |------|--------------|
 | **Backend (FastAPI)** | App factory + lifespan, DI use-case pattern, `Repo` abstraction over MongoDB or a JSON-file fallback, per-request tenant scoping, PBKDF2 email accounts + hashed sessions, Google/Apple OAuth with a pre-hijack guard, admin allowlist console/APIs (stats, users, events, analytics, tool-call audit), first-party analytics + event log, in-process rate limiting, request IDs, readiness/health, settings/export/reset, encrypted-at-rest token helper, Google Calendar read-only connect/sync/disconnect, Web Push reminder scheduler + VAPID, generic agent client/tool boundary, pytest suite (100+ tests). |
-| **Frontend (TanStack Start + React 19 + Tailwind v4 + zod + Vitest + Playwright)** | Login/register/OAuth buttons, session token storage, typed API client with zod contracts, tiny query cache, dashboard shell with the example CRUD resource and an agent panel, settings shell (profile, account, notifications/push, Google Calendar, privacy, export/reset), admin console, legal page templates, PWA manifest + service worker + notifications, aura-glass design tokens, error boundaries, Vitest tests, Playwright smoke suite. |
+| **Frontend (TanStack Start + React 19 + Tailwind v4 + zod + Vitest + Playwright)** | Login/register/OAuth buttons with HttpOnly cookie sessions (no token in localStorage), typed API client with zod contracts, TanStack Query + route loaders with SSR prefetch/hydration (the server forwards cookies to the internal backend), dashboard shell with the example CRUD resource and an agent panel, settings shell (profile, account, notifications/push, Google Calendar, privacy, export/reset), admin console, legal page templates, PWA manifest + service worker + notifications, aura-glass design tokens, error boundaries, Vitest tests, Playwright smoke suite. |
 | **Agent Engine (Atlas Agent Engine LangGraph SDK)** | Two-level project layout (`project-config.yaml` + `agents/app-agent/`), generic LangGraph agent/tool loop with a short-lived HS256 tool-callback JWT, stable `X-Session-ID` checkpointer sessions, chat + structured JSON tasks (`summary`, `insight`), hosted memory SDK pattern (`build_context` / `record_turn` / `save_fact`) scoped per user, two example tools + `remember`, offline tests. | <!-- scaffold:agent -->
 | **Ops / deploy** | Dockerfiles for backend, frontend and Caddy (rate-limit plugin), `compose.yaml`, Caddyfile (security headers, CSP, edge rate limits), Droplet provisioning/deploy/remote-up/analytics-report scripts, backup + restore scripts (age-encrypted, optional offsite), VAPID key generator, secret generator, secret scanner, `.env.example`, GitHub Actions (tests, Playwright e2e, real-Mongo integration, compose smoke, GHCR images, SSH deploy), evals workflow, uptime workflow, Dependabot. |
 | **Evals** | Stdlib-only behavioural eval harness (`evals/run.py`), example cases (`evals/cases.json`), offline tests, weekly/manual workflow with optional LLM judge. | <!-- scaffold:agent -->
@@ -61,7 +61,10 @@ it with your own.
                               └── FastAPI owns long-term memory I/O → Agent Engine memory service
 ```
 
-**Request lifecycle.** Caddy routes `/api/*` to FastAPI. Middleware assigns a request ID, applies
+**Request lifecycle.** Caddy routes `/api/*` to FastAPI. The browser authenticates with an HttpOnly
+session cookie (bearer tokens still work for scripts and agent callbacks); SSR loaders forward the
+incoming `Cookie` header to the internal backend (`STARTER_API_INTERNAL_URL`), prefetch TanStack
+Query keys and hydrate them into the page. Middleware assigns a request ID, applies
 rate limits and logs timing. FastAPI dependencies resolve the caller (`require_principal`), bind the
 tenant (`userId`, auth mode, repo) into context variables, then build a **use case** with the
 request-scoped repository. Repositories automatically scope user-owned collections to the current

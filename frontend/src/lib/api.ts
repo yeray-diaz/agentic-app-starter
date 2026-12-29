@@ -1,5 +1,5 @@
 import type { ZodType } from 'zod'
-import { getToken } from './token'
+import { createIsomorphicFn } from '@tanstack/react-start'
 import {
   AgentChatSchema, // scaffold:agent
   AgentHistorySchema, // scaffold:agent
@@ -23,6 +23,21 @@ import {
 
 const BASE = ''
 
+/**
+ * Isomorphic fetch: during SSR the loader forwards the incoming Cookie header to the internal
+ * FastAPI service; in the browser it uses the same-origin `/api` proxy with cookies included.
+ */
+const transportFetch = createIsomorphicFn()
+  .server(async (path: string, init?: RequestInit): Promise<Response> => {
+    const { getRequestHeader } = await import('@tanstack/react-start/server')
+    const cookie = getRequestHeader('cookie')
+    const base = (process.env.STARTER_API_INTERNAL_URL || process.env.STARTER_API || 'http://127.0.0.1:8000').replace(/\/$/, '')
+    const headers = new Headers(init?.headers || {})
+    if (cookie) headers.set('cookie', cookie)
+    return fetch(base + path, { ...init, headers })
+  })
+  .client((path: string, init?: RequestInit): Promise<Response> => fetch(path, { ...init, credentials: 'include' }))
+
 async function errorDetail(res: Response): Promise<string> {
   const text = await res.text()
   let detail = text
@@ -37,9 +52,8 @@ async function errorDetail(res: Response): Promise<string> {
 }
 
 async function req<T>(path: string, init?: RequestInit, schema?: ZodType): Promise<T> {
-  const token = getToken()
-  const res = await fetch(BASE + path, {
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+  const res = await transportFetch(BASE + path, {
+    headers: { 'content-type': 'application/json' },
     ...init,
   })
   if (!res.ok) throw new Error(await errorDetail(res))
@@ -57,8 +71,7 @@ const list = <T extends ZodType>(item: T) => item.array() as unknown as ZodType
 
 /** Authenticated binary download (exports carry the bearer token, unlike a plain <a href>). */
 async function reqBlob(path: string): Promise<Blob> {
-  const token = getToken()
-  const res = await fetch(BASE + path, { headers: token ? { authorization: `Bearer ${token}` } : {} })
+  const res = await transportFetch(BASE + path, {})
   if (!res.ok) throw new Error(await errorDetail(res))
   return res.blob()
 }

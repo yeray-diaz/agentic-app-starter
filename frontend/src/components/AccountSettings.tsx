@@ -5,7 +5,7 @@ import { track } from '~/lib/analytics' // scaffold:analytics
 import { formatAuthError } from '~/lib/auth'
 import { bus } from '~/lib/bus'
 import { clearQueryCache, useQuery } from '~/lib/query'
-import { clearToken, setToken } from '~/lib/token'
+import { clearToken } from '~/lib/token'
 
 const PROVIDER_LABELS: Record<string, string> = { google: 'Google', apple: 'Apple' }
 
@@ -62,8 +62,7 @@ export function AccountSettings() {
     setPwBusy(true)
     try {
       const res = await api.changePassword(hasPassword ? current : '', next)
-      // password change revokes every old session and returns a fresh token for this tab
-      setToken(res.token)
+      // password change revokes old sessions; the backend set a fresh HttpOnly cookie on this response.
       setCurrent('')
       setNext('')
       setConfirm('')

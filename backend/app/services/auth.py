@@ -117,6 +117,45 @@ def ensure_registration_open(repo: Repo = default_repo) -> None:
         raise Forbidden("Registration is closed on this server")
 
 
+# ---------------------------------------------------------------- session cookie helpers
+
+
+def session_cookie_name() -> str:
+    return (os.environ.get("STARTER_SESSION_COOKIE") or "starter_session").strip() or "starter_session"
+
+
+def cookie_secure(request: Any = None) -> bool:
+    raw = os.environ.get("STARTER_COOKIE_SECURE")
+    if raw is not None and raw.strip() != "":
+        return raw.strip().lower() in ("1", "true", "yes", "on")
+    if request is None:
+        return False
+    proto = str(request.headers.get("x-forwarded-proto", "")).split(",")[0].strip().lower()
+    return proto == "https" or getattr(getattr(request, "url", None), "scheme", "") == "https"
+
+
+def set_session_cookie(response: Any, request: Any, token: str) -> None:
+    response.set_cookie(
+        key=session_cookie_name(),
+        value=token,
+        max_age=SESSION_DAYS * 86400,
+        httponly=True,
+        secure=cookie_secure(request),
+        samesite="lax",
+        path="/",
+    )
+
+
+def clear_session_cookie(response: Any, request: Any) -> None:
+    response.delete_cookie(
+        key=session_cookie_name(),
+        path="/",
+        httponly=True,
+        secure=cookie_secure(request),
+        samesite="lax",
+    )
+
+
 def _validate_password(password: str) -> None:
     if not password or len(password) < 8:
         raise ValidationError("Password must be at least 8 characters long")

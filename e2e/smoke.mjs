@@ -223,11 +223,9 @@ try {
       await oauthPage.waitForURL(BASE + '/', { timeout: 12000 })
       await oauthPage.getByRole('heading', { name: 'Dashboard' }).waitFor({ timeout: 12000 })
       await settle(oauthPage)
-      const token = await oauthPage.evaluate(() => window.localStorage.getItem('starter:token'))
-      const me = await (
-        await fetch(API + '/api/auth/me', { headers: { authorization: `Bearer ${token}` } })
-      ).json()
-      check('dev OAuth signs in and stores the session token', me.authenticated === true && me.user.email === oauthEmail && me.user.providers.includes('google'))
+      const me = await oauthPage.evaluate(async () => (await fetch('/api/auth/me')).json())
+      const legacy = await oauthPage.evaluate(() => window.localStorage.getItem('starter:token'))
+      check('dev OAuth signs in with an HttpOnly session cookie (no localStorage token)', me.authenticated === true && me.user.email === oauthEmail && me.user.providers.includes('google') && legacy === null)
       await oauthPage.close()
     }
   }

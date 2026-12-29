@@ -63,7 +63,14 @@ def get_clock(request: Request) -> Clock:
 
 def _supplied_token(request: Request) -> str:
     value = request.headers.get("authorization", "")
-    return value[7:] if value.lower().startswith("bearer ") else request.headers.get("x-api-key", "")
+    if value.lower().startswith("bearer "):
+        return value[7:]
+    api_key = request.headers.get("x-api-key", "")
+    if api_key:
+        return api_key
+    from .services.auth import session_cookie_name
+
+    return request.cookies.get(session_cookie_name(), "")
 
 
 def _static_token() -> str:

@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { HeadContent, Scripts, createRootRoute, useRouterState } from '@tanstack/react-router'
+import { HeadContent, Scripts, createRootRouteWithContext, useRouterState } from '@tanstack/react-router'
 import * as React from 'react'
 
 import { DefaultCatchBoundary } from '~/components/DefaultCatchBoundary'
@@ -7,8 +7,9 @@ import { NotFound } from '~/components/NotFound'
 import { trackPageview } from '~/lib/analytics' // scaffold:analytics
 import { OG_IMAGE, OG_IMAGE_ALT, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from '~/lib/seo'
 import appCss from '~/styles/app.css?url'
+import type { RouterContext } from '~/lib/routerContext'
 
-export const Route = createRootRoute({
+export const Route = createRootRouteWithContext<RouterContext>()({
   head: () => ({
     meta: [
       { charSet: 'utf-8' },

@@ -1,26 +1,23 @@
-/** Session token stored locally (localStorage key `starter:token`). */
+/**
+ * Legacy localStorage session token helpers.
+ *
+ * Session auth now lives in an HttpOnly cookie set by the backend. These helpers only clear
+ * any old token left in localStorage by previous versions and are kept for compatibility.
+ */
 export const TOKEN_KEY = 'starter:token'
 
 export function getToken(): string | null {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_KEY) : null
-  } catch {
-    return null
-  }
+  return null
 }
 
-export function setToken(token: string): void {
-  try {
-    window.localStorage.setItem(TOKEN_KEY, token)
-  } catch {
-    /* storage disabled */
-  }
+export function setToken(_token: string): void {
+  /* no-op: sessions are HttpOnly cookies now */
 }
 
 export function clearToken(): void {
   try {
-    window.localStorage.removeItem(TOKEN_KEY)
+    if (typeof window !== 'undefined') window.localStorage.removeItem(TOKEN_KEY)
   } catch {
-    /* ignore */
+    /* storage disabled */
   }
 }
