@@ -46,6 +46,7 @@ from .routers import (
 from .services import auth as auth_service
 from .services import oauth as oauth_service  # scaffold:oauth
 from .services import reminders  # scaffold:push
+from .services import workflows as workflow_service  # scaffold:agent
 
 log = logging.getLogger("starter.http")
 
@@ -85,9 +86,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # scaffold:push:end
     # scaffold:agent:start
     workflow_task: asyncio.Task | None = None
-    if workflows.loop_enabled():
-        workflow_task = asyncio.create_task(workflows.workflow_loop(app.state.repo))
-        log.info("workflow loop started (every %.0fs)", workflows.interval_seconds())
+    if workflow_service.loop_enabled():
+        workflow_task = asyncio.create_task(workflow_service.workflow_loop(app.state.repo))
+        log.info("workflow loop started (every %.0fs)", workflow_service.interval_seconds())
     # scaffold:agent:end
     try:
         yield
