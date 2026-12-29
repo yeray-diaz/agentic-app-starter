@@ -27,6 +27,8 @@ COLLECTIONS = [
     "calendar_accounts",  # scaffold:calendar
     "notification_prefs",  # scaffold:push
     "push_subscriptions",  # scaffold:push
+    "email_prefs",
+    "email_log",
     "meta",
     "users",
     "sessions",

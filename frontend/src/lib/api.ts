@@ -12,6 +12,7 @@ import {
   AuthSessionSchema,
   CalendarConnectSchema, // scaffold:calendar
   CalendarStatusSchema, // scaffold:calendar
+  EmailPrefsSchema,
   ItemSchema,
   OAuthProvidersSchema, // scaffold:oauth
   OkSchema,
@@ -80,6 +81,7 @@ async function reqBlob(path: string): Promise<Blob> {
 // ---------------------------------------------------------------- types
 
 export type Settings = { name: string; timezone: string; stored?: boolean; onboarded?: boolean }
+export type EmailPrefs = { configured: boolean; provider: string; fromAddress: string; enabled: boolean; hour: number; to: string }
 export type Item = {
   id: string
   title: string
@@ -233,6 +235,12 @@ export const api = {
   updateItem: (id: string, body: Partial<Pick<Item, 'title' | 'notes' | 'status' | 'dueDate' | 'priority'>>) =>
     req<Item>(`/api/items/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }, ItemSchema),
   deleteItem: (id: string) => req(`/api/items/${encodeURIComponent(id)}`, { method: 'DELETE' }, OkSchema),
+
+  // ---- email daily digest ----
+  emailPrefs: () => req<EmailPrefs>('/api/email/prefs', undefined, EmailPrefsSchema),
+  saveEmailPrefs: (body: { enabled: boolean; hour: number; to?: string }) =>
+    req<EmailPrefs>('/api/email/prefs', { method: 'PUT', body: JSON.stringify(body) }, EmailPrefsSchema),
+  emailTest: () => req<{ ok: boolean; provider?: string; to?: string; error?: string }>('/api/email/test', { method: 'POST' }),
 
   // scaffold:push:start
   // ---- push reminders ----

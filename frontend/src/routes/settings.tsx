@@ -1,6 +1,7 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router'
 import * as React from 'react'
 import { AccountSettings } from '~/components/AccountSettings'
+import { EmailSettings } from '~/components/EmailSettings'
 import { GoogleCalendarSettings } from '~/components/GoogleCalendarSettings' // scaffold:calendar
 import { PushSettings } from '~/components/PushSettings' // scaffold:push
 import { TimezoneSelect } from '~/components/TimezoneSelect'
@@ -143,6 +144,8 @@ function SettingsPage() {
         </form>
 
         <AccountSettings />
+
+        <EmailSettings />
 
         {/* scaffold:push:start */}
         <PushSettings />

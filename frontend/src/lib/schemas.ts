@@ -16,6 +16,15 @@ export const SettingsSchema = loose({
   onboarded: z.boolean().optional(),
 })
 
+export const EmailPrefsSchema = loose({
+  configured: z.boolean(),
+  provider: z.string().default('console'),
+  fromAddress: z.string().default(''),
+  enabled: z.boolean().default(true),
+  hour: z.number().default(7),
+  to: z.string().default(''),
+})
+
 export const ItemSchema = loose({
   id: z.string(),
   title: z.string(),

@@ -37,6 +37,7 @@ from .routers import (
     analytics,  # scaffold:analytics
     auth,
     calendar as calendar_router,  # scaffold:calendar
+    email as email_router,
     events,
     items,
     push,  # scaffold:push
@@ -213,6 +214,7 @@ def create_app() -> FastAPI:
         settings.router,
         items.router,
         push.router,  # scaffold:push
+        email_router.router,
         calendar_router.router,  # scaffold:calendar
         events.router,
     ):

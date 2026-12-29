@@ -86,6 +86,7 @@ def run_due_workflows(
     prefix: str = "STARTER",
     daily_brief: Callable[[], Any] | None = None,
     weekly_review: Callable[[], Any] | None = None,
+    daily_email: Callable[[], Any] | None = None,
     has_activity: Callable[[Repo], bool] | None = None,
     daily_when: Callable[[Repo], bool] | None = None,
     weekly_when: Callable[[Repo], bool] | None = None,
@@ -96,7 +97,7 @@ def run_due_workflows(
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     now = now.astimezone(timezone.utc)
-    stats = {"users": 0, "dailyBriefs": 0, "weeklyReviews": 0, "failed": 0}
+    stats = {"users": 0, "dailyBriefs": 0, "dailyEmails": 0, "weeklyReviews": 0, "failed": 0}
 
     users = [str(u.get("id") or "") for u in store.list_global("users") if u.get("id")]
     targets = users or [LOCAL_USER]
@@ -118,6 +119,19 @@ def run_due_workflows(
                         stats["failed"] += 1
                         log.warning("daily brief workflow failed for user %s: %s", uid, exc)
                         _record_run(store, daily_key, now, "failed")
+
+            # ---- daily email digest (callback checks user prefs/hour and returns truthy when sent) ----
+            email_key = f"daily_email:{today}"
+            if daily_email is not None and not _has_run(store, email_key):
+                try:
+                    sent = daily_email()
+                    if sent:
+                        _record_run(store, email_key, now)
+                        stats["dailyEmails"] += 1
+                except Exception as exc:  # noqa: BLE001 — best-effort
+                    stats["failed"] += 1
+                    log.warning("daily email workflow failed for user %s: %s", uid, exc)
+                    _record_run(store, email_key, now, "failed")
 
             # ---- weekly adaptive review ----
             iso = local_now.date().isocalendar()
@@ -142,6 +156,7 @@ async def workflow_loop(
     prefix: str = "STARTER",
     daily_brief: Callable[[], Any] | None = None,
     weekly_review: Callable[[], Any] | None = None,
+    daily_email: Callable[[], Any] | None = None,
     has_activity: Callable[[Repo], bool] | None = None,
     daily_when: Callable[[Repo], bool] | None = None,
     weekly_when: Callable[[Repo], bool] | None = None,
@@ -158,6 +173,7 @@ async def workflow_loop(
                 prefix=prefix,
                 daily_brief=daily_brief,
                 weekly_review=weekly_review,
+                daily_email=daily_email,
                 has_activity=has_activity,
                 daily_when=daily_when,
                 weekly_when=weekly_when,

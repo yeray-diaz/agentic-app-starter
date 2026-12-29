@@ -22,6 +22,7 @@ EXPORT_EXCLUDED = {
     "agent_sessions",  # scaffold:agent
     "agent_tool_calls",  # scaffold:agent
     "calendar_accounts",  # scaffold:calendar
+    "email_log",
 }
 # Device-level notification choices survive "Start fresh" (workspace content is wiped).
 KEEP_ON_RESET = {
@@ -29,6 +30,7 @@ KEEP_ON_RESET = {
     "notification_prefs",  # scaffold:push
     "push_subscriptions",  # scaffold:push
     "calendar_accounts",  # scaffold:calendar
+    "email_prefs",
 }
 
 

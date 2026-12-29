@@ -26,6 +26,7 @@ from .agent.workflow_scheduler import (
     workflow_loop as _workflow_loop,
 )
 from .agent.workflow_tasks import invoke_structured_task
+from .digest import run_daily_email
 from .items import ItemUseCases
 
 TASK = "proposal"
@@ -168,6 +169,36 @@ def _clock() -> Clock:
     return default_clock
 
 
+def build_daily_digest(repo: Repo, clk: Clock) -> dict[str, Any] | None:
+    """Daily email content for the starter demo workspace (open/overdue/due items)."""
+    use_cases = ItemUseCases(repo, clk)
+    rows = use_cases.list()
+    open_rows = [r for r in rows if r.get("status") != "done"]
+    if not open_rows:
+        return None
+    today = clk.iso_today(repo)
+    overdue = [r for r in open_rows if r.get("dueDate") and r["dueDate"] < today]
+    due_today = [r for r in open_rows if r.get("dueDate") == today]
+    items: list[Any] = []
+    for row in overdue[:5]:
+        items.append({"text": f"Overdue: {row.get('title', 'Item')} ({row.get('dueDate')})", "href": "/"})
+    for row in due_today[:5]:
+        items.append({"text": f"Due today: {row.get('title', 'Item')}", "href": "/"})
+    for row in [r for r in open_rows if r not in overdue and r not in due_today][:5]:
+        items.append({"text": str(row.get("title") or "Open item"), "href": "/"})
+    return {
+        "subject": f"{len(open_rows)} open item(s) today",
+        "preheader": "Your daily workspace digest.",
+        "sections": [
+            {"heading": "Needs attention" if (overdue or due_today) else "Open items", "items": items},
+        ],
+    }
+
+
+def _daily_email() -> dict[str, Any] | None:
+    return run_daily_email(current_repo(), _clock(), build_daily_digest, app_name="Starter")
+
+
 def loop_enabled() -> bool:
     return _scheduler_loop_enabled("STARTER")
 
@@ -185,6 +216,7 @@ def run_due_workflows(now_utc: datetime | None = None, repo: Repo | None = None)
         prefix="STARTER",
         daily_brief=lambda: WorkflowUseCases(current_repo(), _clock()).daily_brief(),
         weekly_review=lambda: WorkflowUseCases(current_repo(), _clock()).run_weekly_review(),
+        daily_email=_daily_email,
         has_activity=lambda s: bool(s.list("items")),
     )
 
@@ -196,6 +228,7 @@ async def workflow_loop(repo: Repo | None = None, interval: float | None = None)
         prefix="STARTER",
         daily_brief=lambda: WorkflowUseCases(current_repo(), _clock()).daily_brief(),
         weekly_review=lambda: WorkflowUseCases(current_repo(), _clock()).run_weekly_review(),
+        daily_email=_daily_email,
         has_activity=lambda s: bool(s.list("items")),
         interval=interval,
     )
