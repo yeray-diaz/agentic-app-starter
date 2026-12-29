@@ -11,8 +11,8 @@ LLM + tools + memory + LangGraph:
   SDK (a service account cannot act as another user inside app-bound memory). FastAPI sends the
   retrieved per-user memory context in the invoke payload; this agent injects it into the system
   prompt. Conversation short-term state is held by the LangGraph session checkpointer.
-- Tasks: `chat` (free-form, may loop through tools), `summary` and `insight` (one-shot structured
-  JSON, no tools).
+- Tasks: `chat` (free-form, may loop through tools), `summary`, `insight` and `proposal`
+  (one-shot structured JSON, no tools).
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ load_dotenv()
 
 MAX_TOOL_ROUNDS = 8
 MAX_CONTEXT_MESSAGES = 40
-STRUCTURED_TASKS = ("summary", "insight")
+STRUCTURED_TASKS = ("summary", "insight", "proposal")
 
 app = App(app_name="Starter Agent", app_version="0.1.0")
 

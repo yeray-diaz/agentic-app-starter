@@ -25,6 +25,7 @@ from .errors import Forbidden, Unauthorized
 from .repository import Repo, repo as default_repo, reset_current_repo, set_current_repo
 from .services.admin import AdminUseCases  # scaffold:admin
 from .services.agent.use_cases import AgentUseCases  # scaffold:agent
+from .services.workflows import WorkflowUseCases  # scaffold:agent
 from .services.analytics import AnalyticsUseCases  # scaffold:analytics
 from .services.auth import AuthUseCases
 from .services.event_log import EventLogUseCases
@@ -204,6 +205,10 @@ def get_event_log_use_cases(store: RepoDep) -> EventLogUseCases:
 # scaffold:agent:start
 def get_agent_use_cases(store: RepoDep, clk: ClockDep) -> AgentUseCases:
     return AgentUseCases(store, clk)
+
+
+def get_workflow_use_cases(store: RepoDep, clk: ClockDep) -> WorkflowUseCases:
+    return WorkflowUseCases(store, clk)
 # scaffold:agent:end
 
 
@@ -216,3 +221,4 @@ SettingsUseCasesDep = Annotated[SettingsUseCases, Depends(get_settings_use_cases
 MaintenanceUseCasesDep = Annotated[MaintenanceUseCases, Depends(get_maintenance_use_cases)]
 EventLogUseCasesDep = Annotated[EventLogUseCases, Depends(get_event_log_use_cases)]
 AgentUseCasesDep = Annotated[AgentUseCases, Depends(get_agent_use_cases)]  # scaffold:agent
+WorkflowUseCasesDep = Annotated[WorkflowUseCases, Depends(get_workflow_use_cases)]  # scaffold:agent

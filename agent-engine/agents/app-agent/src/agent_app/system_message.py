@@ -1,8 +1,8 @@
 """System prompts for the Starter Agent Engine agent.
 
-Replace this text with your domain's instructions. Keep structured tasks (`summary`, `insight`)
-returning the exact JSON shape FastAPI validates in `backend/app/services/agent/chat.py` and
-`insight.py`.
+Replace this text with your domain's instructions. Keep structured tasks (`summary`, `insight`,
+`proposal`) returning the exact JSON shape FastAPI validates in `backend/app/services/agent/chat.py`,
+`insight.py` and `services/workflows.py`.
 """
 
 from __future__ import annotations
@@ -40,6 +40,14 @@ Return ONLY a valid JSON object, no markdown, with this exact shape:
 {"title": "<= 60 characters", "message": "2 short sentences, <= 55 words, ending with one curious question", "tone": "focus" | "praise" | "nudge" | "reflect", "chips": [{"label": "short button label", "prompt": "message to send"}, ...]}  // 2-3 chips"""
 
 
+_PROPOSAL_PROMPT = """You are a careful planning assistant creating an approval-gated workspace proposal.
+
+Analyze the workspace snapshot and the user's request (weekly review or item planning). Ground every choice in the user's real items, due dates and notes; never invent existing items. Keep the plan small, concrete and realistic (2-5 items) unless the request calls for more.
+Return ONLY a valid JSON object, no markdown, with this exact shape:
+{"title": "<= 80 characters", "summary": "2 short sentences explaining the proposal", "rationale": ["up to 4 concise reasons"], "details": ["short bullet strings"], "items": [{"title": "<= 120 characters", "notes": "optional short note", "dueDate": "YYYY-MM-DD or omit if unclear", "priority": 1}]}
+Requirements: integer priority 1 (high), 2 (normal) or 3 (low); omit dueDate rather than guessing."""
+
+
 def build_system_prompt(state: dict[str, Any], memory_context: str = "") -> str:
     snapshot = json.dumps(state.get("snapshot") or {}, default=str)
     task = str(state.get("task") or "chat")
@@ -49,4 +57,6 @@ def build_system_prompt(state: dict[str, Any], memory_context: str = "") -> str:
         return f"{_SUMMARY_PROMPT}{memory}\n\nWorkspace snapshot (JSON):\n{snapshot}"
     if task == "insight":
         return f"{_INSIGHT_PROMPT}{memory}\n\nWorkspace snapshot (JSON):\n{snapshot}"
+    if task == "proposal":
+        return f"{_PROPOSAL_PROMPT}{memory}\n\nWorkspace snapshot (JSON):\n{snapshot}"
     return f"{_CHAT_PROMPT}{memory}\n\nWorkspace snapshot (JSON):\n{snapshot}"

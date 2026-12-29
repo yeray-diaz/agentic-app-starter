@@ -51,6 +51,8 @@ def test_system_prompts_cover_every_task_and_json_shapes():
     insight = sysmsg.build_system_prompt({"snapshot": {}, "task": "insight"})
     assert '"title"' in insight and '"tone"' in insight and '"chips"' in insight and "focus" in insight and "praise" in insight
     assert "Long-term memory" not in sysmsg.build_system_prompt({"snapshot": {}, "task": "chat"}, memory_context="")
+    proposal = sysmsg.build_system_prompt({"snapshot": {"items": {"rows": []}}, "task": "proposal"})
+    assert '"items"' in proposal and '"rationale"' in proposal and '"details"' in proposal and "list_items" not in proposal
 
 
 def test_main_wires_checkpointer_tool_callback_and_tasks():
@@ -58,7 +60,7 @@ def test_main_wires_checkpointer_tool_callback_and_tasks():
     assert "app = App(" in source
     assert "@app.prepare_agent_input" in source and "@app.entrypoint" in source
     assert "builder.compile(checkpointer=app.checkpointer())" in source
-    assert "STRUCTURED_TASKS = (\"summary\", \"insight\")" in source
+    assert "STRUCTURED_TASKS = (\"summary\", \"insight\", \"proposal\")" in source
     assert 'state.get("task") == "chat"' in source
     assert 'state.get("tool_endpoint") or ""' in source  # the endpoint comes from the invoke payload
     assert "result = _call_backend_tool(name, tool_args, endpoint, token)" in source

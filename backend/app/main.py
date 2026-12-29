@@ -41,6 +41,7 @@ from .routers import (
     items,
     push,  # scaffold:push
     settings,
+    workflows,  # scaffold:agent
 )
 from .services import auth as auth_service
 from .services import oauth as oauth_service  # scaffold:oauth
@@ -82,6 +83,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         task = asyncio.create_task(reminders.reminder_loop(app.state.repo))
         log.info("reminder loop started (every %.0fs)", reminders.interval_seconds())
     # scaffold:push:end
+    # scaffold:agent:start
+    workflow_task: asyncio.Task | None = None
+    if workflows.loop_enabled():
+        workflow_task = asyncio.create_task(workflows.workflow_loop(app.state.repo))
+        log.info("workflow loop started (every %.0fs)", workflows.interval_seconds())
+    # scaffold:agent:end
     try:
         yield
     finally:
@@ -94,6 +101,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             except asyncio.CancelledError:
                 pass
         # scaffold:push:end
+        # scaffold:agent:start
+        if workflow_task is not None:
+            workflow_task.cancel()
+            try:
+                await workflow_task
+            except asyncio.CancelledError:
+                pass
+        # scaffold:agent:end
 
 
 def _supplied_token(request: Request) -> str:
@@ -192,6 +207,7 @@ def create_app() -> FastAPI:
         admin.router,  # scaffold:admin
         agent_router.tool_router,  # scaffold:agent
         agent_router.router,  # scaffold:agent
+        workflows.router,  # scaffold:agent
         analytics.router,  # scaffold:analytics
         settings.router,
         items.router,

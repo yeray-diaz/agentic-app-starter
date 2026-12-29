@@ -4,6 +4,7 @@ import {
   AgentChatSchema, // scaffold:agent
   AgentHistorySchema, // scaffold:agent
   AgentInsightSchema, // scaffold:agent
+  AgentProposalSchema, // scaffold:agent
   AgentSnapshotSchema, // scaffold:agent
   AgentStatusSchema, // scaffold:agent
   AgentSummarySchema, // scaffold:agent
@@ -114,6 +115,21 @@ export type AgentInsight = {
   generatedAt: string
 }
 export type AgentSummary = { headline: string; body: string; highlights: string[]; generatedAt: string }
+export type AgentProposal = {
+  id: string
+  kind: string
+  workflow?: string
+  title: string
+  summary: string
+  rationale: string[]
+  details: string[]
+  payload?: Record<string, unknown>
+  targetId?: string | null
+  status: 'pending' | 'approved' | 'rejected' | string
+  createdAt?: string | null
+  decidedAt?: string | null
+  result?: unknown
+}
 export type AgentSnapshot = {
   today?: string
   hour?: number
@@ -252,6 +268,14 @@ export const api = {
   agentClear: () => req('/api/agent/history', { method: 'DELETE' }, OkSchema),
   agentStatus: () => req<AgentStatus>('/api/agent/status', undefined, AgentStatusSchema),
   agentSnapshot: () => req<AgentSnapshot>('/api/agent/snapshot', undefined, AgentSnapshotSchema),
+  proposals: (status?: 'pending' | 'approved' | 'rejected') =>
+    req<AgentProposal[]>(status ? `/api/agent/proposals?status=${status}` : '/api/agent/proposals', undefined, list(AgentProposalSchema)),
+  approveProposal: (id: string) => req<AgentProposal>(`/api/agent/proposals/${encodeURIComponent(id)}/approve`, { method: 'POST' }, AgentProposalSchema),
+  rejectProposal: (id: string) => req<AgentProposal>(`/api/agent/proposals/${encodeURIComponent(id)}/reject`, { method: 'POST' }, AgentProposalSchema),
+  runWeeklyReview: () => req<AgentProposal>('/api/agent/workflows/weekly-review', { method: 'POST' }, AgentProposalSchema),
+  planItems: (body: { goal: string; notes?: string }) =>
+    req<AgentProposal>('/api/agent/workflows/plan-items', { method: 'POST', body: JSON.stringify(body) }, AgentProposalSchema),
+  workflowDailyBrief: () => req<AgentInsight>('/api/agent/workflows/daily-brief', { method: 'POST' }, AgentInsightSchema),
   // scaffold:agent:end
 
   // scaffold:admin:start

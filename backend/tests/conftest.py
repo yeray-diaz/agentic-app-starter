@@ -13,6 +13,7 @@ import tempfile
 os.environ["STARTER_DATA_DIR"] = tempfile.mkdtemp(prefix="starter-test-")
 os.environ["STARTER_RATE_LIMIT"] = "0"  # rate-limit tests opt back in explicitly
 os.environ["STARTER_REMINDER_LOOP"] = "0"  # push reminder loop is tested explicitly
+os.environ["STARTER_WORKFLOW_LOOP"] = "0"  # scheduled workflow loop is tested explicitly
 
 # Unit tests use an isolated JSON store. Real-Mongo runs opt in with STARTER_TEST_MONGO=1 and
 # are forced onto a disposable database whose name contains "test" (the autouse fixture wipes it).
@@ -63,6 +64,11 @@ OPTIONAL_ENV_KEYS = [
     "STARTER_AGENT_TOOL_SECRET",
     "STARTER_AGENT_TOOL_ENDPOINT",
     "STARTER_LLM_MODEL",
+    "STARTER_WORKFLOW_LOOP",
+    "STARTER_WORKFLOW_INTERVAL_SECONDS",
+    "STARTER_WEEKLY_REVIEW_DAY",
+    "STARTER_WEEKLY_REVIEW_HOUR",
+    "STARTER_DAILY_BRIEF_HOUR",
     "STARTER_VAPID_PUBLIC_KEY",
     "STARTER_VAPID_PRIVATE_KEY",
     "STARTER_VAPID_SUBJECT",

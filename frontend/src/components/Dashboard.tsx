@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { AgentPanel } from './AgentPanel' // scaffold:agent
+import { ProposalCards } from './ProposalCards' // scaffold:agent
 import { InlineError } from './InlineError'
 import { TopBar } from './TopBar'
 import { api, type Item } from '~/lib/api'
@@ -25,6 +26,13 @@ export function Dashboard() {
   const [busy, setBusy] = React.useState(false)
   const [formError, setFormError] = React.useState('')
   const [rowError, setRowError] = React.useState('')
+  // scaffold:agent:start
+  const [reviewBusy, setReviewBusy] = React.useState(false)
+  const [reviewError, setReviewError] = React.useState('')
+  const [reviewNotice, setReviewNotice] = React.useState('')
+  const [planGoal, setPlanGoal] = React.useState('')
+  const [planBusy, setPlanBusy] = React.useState(false)
+  // scaffold:agent:end
 
   const rows = items ?? []
   const today = todayIso()
@@ -34,8 +42,45 @@ export function Dashboard() {
 
   const refresh = () => {
     invalidateQueries('items')
+    invalidateQueries('proposals') // scaffold:agent
     bus.emit('refresh', { insight: true })
   }
+
+  // scaffold:agent:start
+  const runWeeklyReview = async () => {
+    setReviewBusy(true)
+    setReviewError('')
+    setReviewNotice('')
+    try {
+      const proposal = await api.runWeeklyReview()
+      setReviewNotice(`Proposal ready: “${proposal.title}”. Review it below before applying.`)
+      invalidateQueries('proposals')
+    } catch (err) {
+      setReviewError(formatApiError(err))
+    } finally {
+      setReviewBusy(false)
+    }
+  }
+
+  const planItems = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const goal = planGoal.trim()
+    if (!goal) return
+    setPlanBusy(true)
+    setReviewError('')
+    setReviewNotice('')
+    try {
+      const proposal = await api.planItems({ goal })
+      setReviewNotice(`Proposal ready: “${proposal.title}”. Review it below before applying.`)
+      setPlanGoal('')
+      invalidateQueries('proposals')
+    } catch (err) {
+      setReviewError(formatApiError(err))
+    } finally {
+      setPlanBusy(false)
+    }
+  }
+  // scaffold:agent:end
 
   const createItem = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -194,6 +239,37 @@ export function Dashboard() {
           </section>
 
           {/* scaffold:agent:start */}
+          <section className="glass relative mt-5 rounded-2xl p-6" data-testid="agent-workflows">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="eyebrow">Agent workflows</h2>
+                <p className="mt-1.5 max-w-2xl text-[12.5px] leading-relaxed text-white/55">
+                  Run a weekly review or ask the agent to plan concrete items. Changes stay pending until you approve the proposal.
+                </p>
+              </div>
+              <button type="button" onClick={() => void runWeeklyReview()} disabled={reviewBusy} className="btn btn-ghost btn-sm">
+                {reviewBusy ? 'Reviewing…' : 'Weekly review'}
+              </button>
+            </div>
+            <form onSubmit={planItems} className="mt-3 flex flex-wrap items-end gap-2">
+              <label className="block min-w-[220px] flex-1">
+                <span className="text-[12px] font-bold text-white/70">Plan items with the agent</span>
+                <input value={planGoal} onChange={(e) => setPlanGoal(e.target.value)} maxLength={240} placeholder="e.g. Prepare the launch week" className="input mt-1.5" />
+              </label>
+              <button type="submit" disabled={planBusy || !planGoal.trim()} className="btn btn-primary px-4 py-2 text-[12.5px]">
+                {planBusy ? 'Planning…' : 'Plan items'}
+              </button>
+            </form>
+            {reviewError && (
+              <p role="alert" className="mt-2 text-[11.5px] text-rose-300">
+                {reviewError}
+              </p>
+            )}
+            {reviewNotice && <p className="mt-2 text-[11.5px] text-emerald-300">{reviewNotice}</p>}
+            <div className="mt-4">
+              <ProposalCards onDecided={refresh} refreshKeys={['items']} noticeFor={(p, approved) => `${approved ? 'Approved' : 'Rejected'} “${p.title}”.`} />
+            </div>
+          </section>
           <AgentPanel />
           {/* scaffold:agent:end */}
         </div>

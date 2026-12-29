@@ -68,12 +68,17 @@ INTEGRATION_PATHS = {
     ],
     "agent": [
         "backend/app/services/agent",
+        "backend/app/services/workflows.py",
         "backend/app/routers/agent.py",
+        "backend/app/routers/workflows.py",
         "backend/tests/test_agent.py",
+        "backend/tests/test_workflows.py",
         "agent-engine",
         "evals",
         ".github/workflows/evals.yml",
         "frontend/src/components/AgentPanel.tsx",
+        "frontend/src/components/ProposalCards.tsx",
+        "frontend/src/components/ProposalCards.test.tsx",
     ],
     "calendar": [
         "backend/app/services/google_calendar.py",

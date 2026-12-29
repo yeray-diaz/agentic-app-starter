@@ -85,6 +85,21 @@ export const AgentSummarySchema = loose({
   highlights: z.array(z.string()).default([]),
   generatedAt: z.string(),
 })
+export const AgentProposalSchema = loose({
+  id: z.string(),
+  kind: z.string(),
+  workflow: z.string().optional(),
+  title: z.string(),
+  summary: z.string().default(''),
+  rationale: z.array(z.string()).default([]),
+  details: z.array(z.string()).default([]),
+  payload: z.record(z.string(), z.any()).default({}),
+  targetId: z.string().nullable().optional(),
+  status: z.string(),
+  createdAt: z.string().nullable().optional(),
+  decidedAt: z.string().nullable().optional(),
+  result: z.any().optional(),
+})
 export const AgentSnapshotSchema = loose({
   today: z.string().optional(),
   hour: z.number().optional(),

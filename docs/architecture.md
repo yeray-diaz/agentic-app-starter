@@ -166,14 +166,26 @@ customize it for your domain. The in-process loop (`reminder_loop`) checks every
 | `insight.py` | Task `insight`: signature = screen + entity + date + workspace snapshot (minus hour) + 6-hour bucket; cached per tenant in `agent_insights`; validated into `AgentInsight`; invalid JSON → 503. |
 | `audit.py` | `record_tool_call()` / `tool_calls()` over `agent_tool_calls`. |
 
+**Approval-gated workflows.** `services/agent/proposals.py` is the shared proposal store
+(`agent_proposals`: `pending → approved/rejected`, `_apply` hook), `services/agent/workflow_tasks.py`
+invokes a structured JSON task with recalled memory, and `services/agent/workflow_scheduler.py`
+runs per-user daily briefs + weekly reviews once per local day/ISO week. `services/workflows.py`
+is the starter's example (`item_plan`: approving creates the proposed items via `ItemUseCases`),
+`routers/workflows.py` exposes `/api/agent/workflows/*` + `/api/agent/proposals/*`, and
+`components/ProposalCards.tsx` renders pending proposal cards with approve/reject actions. Apps
+replace the workflow parser + `_apply` hook with their domain logic and keep the shared store,
+scheduler, task helper and cards. Env knobs: `STARTER_WORKFLOW_LOOP`,
+`STARTER_WORKFLOW_INTERVAL_SECONDS`, `STARTER_DAILY_BRIEF_HOUR`, `STARTER_WEEKLY_REVIEW_DAY`
+(0=Mon…6=Sun), `STARTER_WEEKLY_REVIEW_HOUR`.
+
 **Tool callback.** `POST /api/agent/tool` is on its own router without a user principal. It requires
 `Authorization: Bearer <jwt>` signed with `STARTER_AGENT_TOOL_SECRET` (HS256), checks
 `scope == "agent_tool"` and a `sub`, then runs `run_tool` under `run_as(sub)` with auth mode
 `agent`. The user-facing `/api/agent/*` routes are on a separate router protected by
 `require_principal`. Agent Engine never holds database or API credentials.
 
-**Structured tasks.** `task` selects the prompt shape in the agent (`summary`, `insight`, or
-`chat`). For structured tasks the agent does a single plain LLM call (no tools), returns JSON, and
+**Structured tasks.** `task` selects the prompt shape in the agent (`summary`, `insight`, `proposal`,
+or `chat`). For structured tasks the agent does a single plain LLM call (no tools), returns JSON, and
 calls `app.finish_session()` to release the ephemeral sandbox. FastAPI validates the JSON and fails
 with 503 rather than inventing a fallback.
 
