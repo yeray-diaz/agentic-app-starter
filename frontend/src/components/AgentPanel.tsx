@@ -1,13 +1,31 @@
 import * as React from 'react'
-import { api, type AgentInsight, type AgentSummary } from '~/lib/api'
+import { api, type AgentConversation, type AgentInsight, type AgentMessage, type AgentSummary } from '~/lib/api'
 import { track } from '~/lib/analytics' // scaffold:analytics
 import { formatApiError } from '~/lib/errors'
 import { invalidateQueries, useQuery } from '~/lib/query'
 
+function sortConversations(items: AgentConversation[]): AgentConversation[] {
+  return [...items].sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')))
+}
+
+function TypingDots() {
+  return (
+    <div className="chat-bubble-in flex items-start gap-2" aria-label="Agent is thinking">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-[11px] text-white">✦</span>
+      <div className="glass-soft flex items-center gap-1 rounded-2xl px-3.5 py-3">
+        <span className="typing-dot h-1.5 w-1.5 rounded-full bg-white/60" />
+        <span className="typing-dot h-1.5 w-1.5 rounded-full bg-white/60" style={{ animationDelay: '140ms' }} />
+        <span className="typing-dot h-1.5 w-1.5 rounded-full bg-white/60" style={{ animationDelay: '280ms' }} />
+      </div>
+    </div>
+  )
+}
+
 /**
- * Generic agent panel: proactive insight card, structured-JSON summary task, chat (with tools,
- * sessions and memory on the server side) and a clear-conversation action. When Atlas Agent
- * Engine is not configured on the server it explains how to enable it instead of failing.
+ * Generic agent panel: proactive insight card, structured-JSON summary task, multi-conversation
+ * chat (create / list / switch / close / delete) and smooth optimistic message rendering.
+ * When Atlas Agent Engine is not configured on the server it explains how to enable it instead
+ * of failing.
  */
 export function AgentPanel() {
   const { data: status } = useQuery('agent-status', api.agentStatus)
@@ -18,7 +36,30 @@ export function AgentPanel() {
     () => api.agentInsight('dashboard'),
     { staleMs: 120_000 },
   )
-  const { data: history, error: historyError, reload: reloadHistory } = useQuery(configured ? 'agent-history' : null, api.agentHistory)
+
+  const conversationsQ = useQuery(configured ? 'agent-conversations' : null, api.agentConversations)
+  const [localConversations, setLocalConversations] = React.useState<AgentConversation[] | null>(null)
+  const conversations = React.useMemo(
+    () => sortConversations(localConversations ?? conversationsQ.data ?? []),
+    [localConversations, conversationsQ.data],
+  )
+
+  React.useEffect(() => {
+    if (conversationsQ.data !== undefined) setLocalConversations(sortConversations(conversationsQ.data))
+  }, [conversationsQ.data])
+
+  const [activeId, setActiveId] = React.useState<string | null>(null)
+  const activeConversation = conversations.find((c) => c.id === activeId) ?? null
+  const activeClosed = Boolean(activeConversation?.closed)
+
+  const historyQ = useQuery(
+    configured && activeId ? `agent-conversation:${activeId}` : null,
+    () => api.agentConversationMessages(activeId as string),
+  )
+  const [messages, setMessages] = React.useState<AgentMessage[]>([])
+  React.useEffect(() => {
+    setMessages(historyQ.data ?? [])
+  }, [historyQ.data, activeId])
 
   const [input, setInput] = React.useState('')
   const [sending, setSending] = React.useState(false)
@@ -26,20 +67,88 @@ export function AgentPanel() {
   const [summary, setSummary] = React.useState<AgentSummary | null>(null)
   const [summaryBusy, setSummaryBusy] = React.useState(false)
   const [summaryError, setSummaryError] = React.useState('')
+  const [listOpen, setListOpen] = React.useState(false)
+  const [convBusy, setConvBusy] = React.useState(false)
+  const autoCreateRef = React.useRef(false)
+  const historyRef = React.useRef<HTMLDivElement>(null)
+  const scrollInitializedRef = React.useRef<string | null>(null)
+
+  const scrollToEnd = React.useCallback((smooth: boolean) => {
+    const el = historyRef.current
+    if (!el) return
+    const reduce = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const behavior: ScrollBehavior = smooth && !reduce ? 'smooth' : 'auto'
+    if (typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior })
+    else el.scrollTop = el.scrollHeight
+  }, [])
+
+  // Jump straight to the end when opening/switching a conversation; animate smooth on new turns.
+  React.useLayoutEffect(() => {
+    if (!activeId || historyQ.loading) return
+    const firstForConversation = scrollInitializedRef.current !== activeId
+    if (firstForConversation) scrollInitializedRef.current = activeId
+    scrollToEnd(!firstForConversation)
+  }, [activeId, historyQ.loading, messages, sending, scrollToEnd])
+
+  const reloadConversations = conversationsQ.reload
+  const createConversation = React.useCallback(async () => {
+    setConvBusy(true)
+    setError('')
+    try {
+      const conv = await api.agentCreateConversation()
+      setLocalConversations((prev) => sortConversations([conv, ...(prev ?? []).filter((c) => c.id !== conv.id)]))
+      setActiveId(conv.id)
+      setMessages([])
+      setSummary(null)
+      setListOpen(false)
+      reloadConversations()
+      return conv
+    } catch (e) {
+      setError(formatApiError(e))
+      return null
+    } finally {
+      setConvBusy(false)
+    }
+  }, [reloadConversations])
+
+  // Select the newest open conversation on first load; create one automatically when none exist.
+  const conversationsLoaded = conversationsQ.data !== undefined || localConversations !== null
+  React.useEffect(() => {
+    if (!configured || !conversationsLoaded) return
+    if (conversations.length === 0) {
+      if (autoCreateRef.current) return
+      autoCreateRef.current = true
+      void createConversation().finally(() => {
+        autoCreateRef.current = false
+      })
+      return
+    }
+    if (!activeId || !conversations.some((c) => c.id === activeId)) {
+      const open = conversations.find((c) => !c.closed) ?? conversations[0]
+      if (open) setActiveId(open.id)
+    }
+  }, [configured, conversationsLoaded, conversations, activeId, createConversation])
 
   const sendMessage = async (text: string, insightContext?: string) => {
     const message = text.trim()
-    if (!message || sending) return
-    setSending(true)
+    if (!message || sending || !activeId || activeClosed) return
+    const tempId = `local-${Date.now()}`
+    const optimistic: AgentMessage = { id: tempId, role: 'user', text: message, ts: new Date().toISOString() }
+    setMessages((m) => [...m, optimistic])
+    setInput('')
     setError('')
+    setSending(true)
     try {
-      await api.agentChat(message, insightContext)
+      const res = await api.agentChat(message, insightContext, activeId)
       track('agent_message_sent') // scaffold:analytics
-      setInput('')
-      reloadHistory()
+      setMessages((m) => [...m, { id: `local-reply-${Date.now()}`, role: 'assistant', text: res.reply, ts: new Date().toISOString() }])
+      historyQ.reload()
+      reloadConversations()
       invalidateQueries('agent-insight')
     } catch (e) {
       setError(formatApiError(e))
+      setMessages((m) => m.filter((item) => item.id !== tempId))
+      historyQ.reload()
     } finally {
       setSending(false)
     }
@@ -57,20 +166,56 @@ export function AgentPanel() {
     }
   }
 
-  const clearConversation = async () => {
-    if (!window.confirm('Clear the agent conversation? The session starts fresh; long-term memories and workspace items are kept.')) return
+  const closeConversation = async () => {
+    if (!activeId || activeClosed || convBusy) return
+    setConvBusy(true)
     setError('')
     try {
-      await api.agentClear()
-      setSummary(null)
-      reloadHistory()
-      invalidateQueries('agent-insight')
+      const closed = await api.agentCloseConversation(activeId)
+      const remaining = conversations.filter((c) => c.id !== activeId)
+      setLocalConversations(sortConversations([closed, ...remaining]))
+      const next = remaining.find((c) => !c.closed) ?? remaining[0] ?? null
+      if (next) setActiveId(next.id)
+      else setActiveId(null)
+      reloadConversations()
+      if (!next) {
+        const conv = await api.agentCreateConversation()
+        setLocalConversations((prev) => sortConversations([conv, ...(prev ?? []).filter((c) => c.id !== conv.id)]))
+        setActiveId(conv.id)
+        reloadConversations()
+      }
     } catch (e) {
       setError(formatApiError(e))
+    } finally {
+      setConvBusy(false)
     }
   }
 
-  const messages = history ?? []
+  const deleteConversation = async (id: string) => {
+    if (convBusy) return
+    if (!window.confirm('Delete this conversation? Its messages will be permanently removed.')) return
+    setConvBusy(true)
+    setError('')
+    try {
+      await api.agentDeleteConversation(id)
+      const remaining = conversations.filter((c) => c.id !== id)
+      setLocalConversations(sortConversations(remaining))
+      if (id === activeId) {
+        const next = remaining.find((c) => !c.closed) ?? remaining[0] ?? null
+        setActiveId(next?.id ?? null)
+        if (!next) {
+          const conv = await api.agentCreateConversation()
+          setLocalConversations((prev) => sortConversations([conv, ...(prev ?? []).filter((c) => c.id !== conv.id)]))
+          setActiveId(conv.id)
+        }
+      }
+      reloadConversations()
+    } catch (e) {
+      setError(formatApiError(e))
+    } finally {
+      setConvBusy(false)
+    }
+  }
 
   return (
     <div className="glass relative mt-5 space-y-4 rounded-2xl p-6" data-testid="agent-panel">
@@ -107,7 +252,7 @@ export function AgentPanel() {
                         <button
                           key={chip.label}
                           type="button"
-                          disabled={sending}
+                          disabled={sending || activeClosed || !activeId}
                           onClick={() => void sendMessage(chip.prompt, `${insight.title}: ${insight.message}`)}
                           className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-white/70 transition hover:bg-white/[0.09] hover:text-white disabled:opacity-40"
                         >
@@ -134,9 +279,6 @@ export function AgentPanel() {
             <button type="button" onClick={summarize} disabled={summaryBusy} className="btn btn-ghost btn-sm">
               {summaryBusy ? 'Summarizing…' : 'Summarize workspace'}
             </button>
-            <button type="button" onClick={() => void clearConversation()} className="btn btn-ghost btn-sm text-rose-300 hover:text-rose-200">
-              Clear conversation
-            </button>
             {summaryError && (
               <span role="alert" className="text-[11.5px] text-rose-300">
                 {summaryError}
@@ -158,17 +300,113 @@ export function AgentPanel() {
             </div>
           )}
 
-          {/* chat */}
-          <div className="glass-soft max-h-80 space-y-2.5 overflow-y-auto rounded-xl p-4" data-testid="agent-history">
-            {historyError ? (
-              <p role="alert" className="text-[12px] text-rose-300">
-                Couldn’t load the conversation. {formatApiError(historyError)}
+          {/* conversation switcher + create / close / delete */}
+          <div className="space-y-2" data-testid="agent-conversations">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="relative min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => setListOpen((o) => !o)}
+                  aria-expanded={listOpen}
+                  aria-label="Conversations"
+                  disabled={!conversationsLoaded}
+                  className="input flex w-full items-center gap-2 text-left text-[12px] disabled:opacity-50"
+                >
+                  <span className="min-w-0 flex-1 truncate">{activeConversation?.title ?? 'No conversations yet'}</span>
+                  {activeClosed && <span className="pill shrink-0 text-[10px]">closed</span>}
+                  <span className="shrink-0 text-white/40">▾</span>
+                </button>
+                {listOpen && (
+                  <div
+                    className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-white/10 bg-[#0b1020] p-1 shadow-2xl"
+                    data-testid="agent-conversation-list"
+                  >
+                    {conversations.length === 0 ? (
+                      <p className="px-2 py-2 text-[11.5px] text-white/45">No conversations yet.</p>
+                    ) : (
+                      conversations.map((conv) => (
+                        <div
+                          key={conv.id}
+                          className={`flex items-center gap-1 rounded-lg px-2 py-1.5 ${conv.id === activeId ? 'bg-indigo-500/20' : 'hover:bg-white/[0.05]'}`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveId(conv.id)
+                              setListOpen(false)
+                              setSummary(null)
+                            }}
+                            className="min-w-0 flex-1 text-left"
+                          >
+                            <span className="block truncate text-[12px] font-semibold text-white/85">{conv.title}</span>
+                            <span className="block truncate text-[10.5px] text-white/40">
+                              {conv.closed ? 'Closed' : `${conv.messageCount ?? 0} messages`}
+                              {conv.preview ? ` · ${conv.preview}` : ''}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void deleteConversation(conv.id)}
+                            aria-label={`Delete conversation ${conv.title}`}
+                            title="Delete conversation"
+                            className="rounded p-1 text-[11px] text-rose-300 transition hover:bg-white/10"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+              <button type="button" onClick={() => void createConversation()} disabled={convBusy} className="btn btn-ghost btn-sm">
+                New
+              </button>
+              <button
+                type="button"
+                onClick={() => void closeConversation()}
+                disabled={convBusy || !activeConversation || activeClosed}
+                className="btn btn-ghost btn-sm"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => activeId && void deleteConversation(activeId)}
+                disabled={convBusy || !activeId}
+                className="btn btn-ghost btn-sm text-rose-300 hover:text-rose-200"
+              >
+                Delete
+              </button>
+            </div>
+            {conversationsQ.error && (
+              <p role="alert" className="text-[11.5px] text-rose-300">
+                Couldn’t load conversations. {formatApiError(conversationsQ.error)}
               </p>
+            )}
+            {activeClosed && (
+              <p className="text-[11.5px] text-white/50">
+                This conversation is closed and read-only. Start a new conversation to keep chatting.
+              </p>
+            )}
+          </div>
+
+          {/* chat */}
+          <div ref={historyRef} className="glass-soft max-h-80 space-y-2.5 overflow-y-auto rounded-xl p-4" data-testid="agent-history">
+            {historyQ.error ? (
+              <p role="alert" className="text-[12px] text-rose-300">
+                Couldn’t load the conversation. {formatApiError(historyQ.error)}
+              </p>
+            ) : historyQ.loading && messages.length === 0 ? (
+              <p className="text-[12px] text-white/45">Loading conversation…</p>
             ) : messages.length === 0 ? (
               <p className="text-[12px] text-white/45">No messages yet. Ask the agent what’s open, or tell it to add an item.</p>
             ) : (
-              messages.map((m) => (
-                <div key={m.id || `${m.ts}-${m.text.slice(0, 12)}`} className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
+              messages.map((m, index) => (
+                <div
+                  key={m.id || `${m.ts}-${index}`}
+                  className={`chat-bubble-in flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                >
                   <div
                     className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-[12.5px] leading-relaxed ${
                       m.role === 'user' ? 'bg-indigo-500/20 text-white' : 'border border-white/[0.07] bg-white/[0.04] text-white/80'
@@ -179,7 +417,7 @@ export function AgentPanel() {
                 </div>
               ))
             )}
-            {sending && <p className="text-[11.5px] text-white/40">Thinking…</p>}
+            {sending && <TypingDots />}
           </div>
 
           {error && (
@@ -198,12 +436,13 @@ export function AgentPanel() {
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask the agent, or say “add an item to review the PR tomorrow”"
+              placeholder={activeClosed ? 'This conversation is closed' : 'Ask the agent, or say “add an item to review the PR tomorrow”'}
               aria-label="Message the agent"
               maxLength={4000}
-              className="input min-w-[200px] flex-1"
+              disabled={activeClosed || !activeId}
+              className="input min-w-[200px] flex-1 disabled:opacity-50"
             />
-            <button type="submit" disabled={sending || !input.trim()} className="btn btn-primary px-4 py-2 text-[12.5px]">
+            <button type="submit" disabled={sending || activeClosed || !activeId || !input.trim()} className="btn btn-primary px-4 py-2 text-[12.5px]">
               {sending ? 'Sending…' : 'Send'}
             </button>
           </form>

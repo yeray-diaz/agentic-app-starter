@@ -22,6 +22,7 @@ COLLECTIONS = [
     "agent_tool_calls",  # scaffold:agent
     "agent_sessions",  # scaffold:agent
     "agent_insights",  # scaffold:agent
+    "agent_conversations",  # scaffold:agent
     "agent_messages",  # scaffold:agent
     "agent_notes",  # scaffold:agent
     "calendar_accounts",  # scaffold:calendar
@@ -110,7 +111,8 @@ class MongoStore:
         db.agent_tool_calls.create_index([("userId", 1), ("tool", 1), ("at", -1)])
         db.agent_sessions.create_index([("userId", 1)], unique=True)
         db.agent_insights.create_index([("userId", 1), ("surface", 1), ("entityId", 1), ("dateKey", 1)], unique=True)
-        db.agent_messages.create_index([("userId", 1), ("ts", 1)])
+        db.agent_conversations.create_index([("userId", 1), ("updatedAt", -1)])
+        db.agent_messages.create_index([("userId", 1), ("conversationId", 1), ("ts", 1)])
         db.agent_notes.create_index([("userId", 1), ("createdAt", 1)])
         # scaffold:agent:end
         db.calendar_accounts.create_index([("userId", 1)], unique=True)  # scaffold:calendar

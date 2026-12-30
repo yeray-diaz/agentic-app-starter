@@ -54,6 +54,7 @@ def build_payload(
     turn_id: str | None = None,
     memory_context: str = "",
     history_items: list[dict[str, str]] | None = None,
+    conversation_id: str | None = None,
 ) -> dict[str, Any]:
     # Conversation state lives in the Agent Engine session checkpointer and per-user memory;
     # the backend only supplies ids + the fresh workspace snapshot.
@@ -68,6 +69,7 @@ def build_payload(
         # `message`, `resume_map`), so end-user/session ids travel as custom fields.
         "app_user_id": current_user_id(),
         "app_session_id": session_id or "",
+        "app_conversation_id": conversation_id or "",
         "turn_id": turn_id or "",
         "memory_context": memory_context,
     }

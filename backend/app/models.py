@@ -150,6 +150,17 @@ class AgentMessage(BaseModel):
     id: Optional[str] = None
 
 
+class AgentConversation(BaseModel):
+    id: str
+    title: str
+    createdAt: Optional[str] = None
+    updatedAt: Optional[str] = None
+    closed: bool = False
+    closedAt: Optional[str] = None
+    messageCount: int = 0
+    preview: str = ""
+
+
 class AgentStatus(BaseModel):
     mode: str
     model: Optional[str] = None

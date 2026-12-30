@@ -73,6 +73,16 @@ export const CalendarConnectSchema = loose({ url: z.string() })
 // scaffold:agent:start
 export const AgentChatSchema = loose({ reply: z.string(), mode: z.string().optional() })
 export const AgentHistorySchema = z.array(loose({ role: z.string(), text: z.string(), ts: z.string().optional(), id: z.string().optional() }))
+export const AgentConversationSchema = loose({
+  id: z.string(),
+  title: z.string(),
+  createdAt: z.string().nullable().optional(),
+  updatedAt: z.string().nullable().optional(),
+  closed: z.boolean().optional(),
+  closedAt: z.string().nullable().optional(),
+  messageCount: z.number().optional(),
+  preview: z.string().optional(),
+})
 export const AgentStatusSchema = loose({
   mode: z.string(),
   model: z.string().nullable(),

@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from ..dependencies import AgentUseCasesDep, RepoDep, require_principal
-from ..models import AgentChatOut, AgentInsight, AgentMessage, AgentStatus, AgentSummary, OkResponse
+from ..models import AgentChatOut, AgentConversation, AgentInsight, AgentMessage, AgentStatus, AgentSummary, OkResponse
 from ..repository import reset_current_repo, set_current_repo
 from ..services.agent.remote import tool_secret
 from ..services.agent.tools import run_tool
@@ -39,6 +39,11 @@ class ChatIn(BaseModel):
     # The proactive insight card currently shown in the UI, so short replies ("yes, do that")
     # land in context.
     insightContext: str | None = Field(default=None, max_length=1200)
+    conversationId: str | None = Field(default=None, max_length=64)
+
+
+class ConversationIn(BaseModel):
+    title: str | None = Field(default=None, max_length=120)
 
 
 @tool_router.post("/tool")
@@ -72,7 +77,7 @@ def call_agent_tool(body: AgentToolIn, request: Request, store: RepoDep) -> dict
 
 @router.post("/chat", response_model=AgentChatOut)
 def agent_chat(body: ChatIn, agent: AgentUseCasesDep) -> dict:
-    return agent.chat(body.message, insight_context=body.insightContext)
+    return agent.chat(body.message, insight_context=body.insightContext, conversation_id=body.conversationId)
 
 
 @router.post("/summary", response_model=AgentSummary)
@@ -93,13 +98,39 @@ def agent_insight(
 
 
 @router.get("/history", response_model=list[AgentMessage])
-def agent_history(agent: AgentUseCasesDep) -> list[dict]:
-    return agent.history()
+def agent_history(agent: AgentUseCasesDep, conversationId: str | None = Query(None, max_length=64)) -> list[dict]:
+    return agent.history(conversation_id=conversationId)
 
 
 @router.delete("/history", response_model=OkResponse)
 def agent_clear_history(agent: AgentUseCasesDep) -> dict:
     agent.clear_history()
+    return {"ok": True}
+
+
+@router.get("/conversations", response_model=list[AgentConversation])
+def agent_conversations(agent: AgentUseCasesDep) -> list[dict]:
+    return agent.conversations()
+
+
+@router.post("/conversations", response_model=AgentConversation)
+def agent_create_conversation(agent: AgentUseCasesDep, body: ConversationIn | None = None) -> dict:
+    return agent.create_conversation(body.title if body else None)
+
+
+@router.get("/conversations/{conversation_id}/messages", response_model=list[AgentMessage])
+def agent_conversation_messages(conversation_id: str, agent: AgentUseCasesDep) -> list[dict]:
+    return agent.history(conversation_id=conversation_id)
+
+
+@router.post("/conversations/{conversation_id}/close", response_model=AgentConversation)
+def agent_close_conversation(conversation_id: str, agent: AgentUseCasesDep) -> dict:
+    return agent.close_conversation(conversation_id)
+
+
+@router.delete("/conversations/{conversation_id}", response_model=OkResponse)
+def agent_delete_conversation(conversation_id: str, agent: AgentUseCasesDep) -> dict:
+    agent.delete_conversation(conversation_id)
     return {"ok": True}
 
 

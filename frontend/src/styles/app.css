@@ -248,3 +248,39 @@ select.input option {
 .tabular {
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- agent chat motion ---------- */
+@keyframes chat-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.chat-bubble-in {
+  animation: chat-bubble-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
+}
+.typing-dot {
+  animation: typing-dot 1.15s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-bubble-in,
+  .typing-dot {
+    animation: none;
+  }
+}

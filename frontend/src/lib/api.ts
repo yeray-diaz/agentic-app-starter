@@ -1,7 +1,8 @@
 import type { ZodType } from 'zod'
 import { createIsomorphicFn } from '@tanstack/react-start'
 import {
-  AgentChatSchema, // scaffold:agent
+  AgentChatSchema,
+  AgentConversationSchema, // scaffold:agent
   AgentHistorySchema, // scaffold:agent
   AgentInsightSchema, // scaffold:agent
   AgentProposalSchema, // scaffold:agent
@@ -106,6 +107,16 @@ export type OAuthProvidersInfo = { providers: OAuthProviderInfo[]; devMode: bool
 // scaffold:agent:start
 export type AgentChat = { reply: string; mode?: string }
 export type AgentMessage = { role: string; text: string; ts?: string; id?: string }
+export type AgentConversation = {
+  id: string
+  title: string
+  createdAt?: string | null
+  updatedAt?: string | null
+  closed?: boolean
+  closedAt?: string | null
+  messageCount?: number
+  preview?: string
+}
 export type AgentStatus = { mode: string; model: string | null; name?: string; notes?: number }
 export type AgentInsight = {
   surface: string
@@ -263,8 +274,12 @@ export const api = {
 
   // scaffold:agent:start
   // ---- agent ----
-  agentChat: (message: string, insightContext?: string) =>
-    req<AgentChat>('/api/agent/chat', { method: 'POST', body: JSON.stringify(insightContext ? { message, insightContext } : { message }) }, AgentChatSchema),
+  agentChat: (message: string, insightContext?: string, conversationId?: string) => {
+    const body: Record<string, string> = { message }
+    if (insightContext) body.insightContext = insightContext
+    if (conversationId) body.conversationId = conversationId
+    return req<AgentChat>('/api/agent/chat', { method: 'POST', body: JSON.stringify(body) }, AgentChatSchema)
+  },
   agentSummary: () => req<AgentSummary>('/api/agent/summary', { method: 'POST' }, AgentSummarySchema),
   agentInsight: (surface: string, entityId?: string, date?: string) => {
     const params = new URLSearchParams({ surface })
@@ -272,7 +287,17 @@ export const api = {
     if (date) params.set('date', date)
     return req<AgentInsight>(`/api/agent/insight?${params.toString()}`, undefined, AgentInsightSchema)
   },
-  agentHistory: () => req<AgentMessage[]>('/api/agent/history', undefined, AgentHistorySchema),
+  agentConversations: () => req<AgentConversation[]>('/api/agent/conversations', undefined, list(AgentConversationSchema)),
+  agentCreateConversation: (title?: string) =>
+    req<AgentConversation>('/api/agent/conversations', { method: 'POST', body: JSON.stringify(title ? { title } : {}) }, AgentConversationSchema),
+  agentConversationMessages: (id: string) =>
+    req<AgentMessage[]>(`/api/agent/conversations/${encodeURIComponent(id)}/messages`, undefined, AgentHistorySchema),
+  agentCloseConversation: (id: string) =>
+    req<AgentConversation>(`/api/agent/conversations/${encodeURIComponent(id)}/close`, { method: 'POST' }, AgentConversationSchema),
+  agentDeleteConversation: (id: string) =>
+    req(`/api/agent/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' }, OkSchema),
+  agentHistory: (conversationId?: string) =>
+    req<AgentMessage[]>(conversationId ? `/api/agent/history?conversationId=${encodeURIComponent(conversationId)}` : '/api/agent/history', undefined, AgentHistorySchema),
   agentClear: () => req('/api/agent/history', { method: 'DELETE' }, OkSchema),
   agentStatus: () => req<AgentStatus>('/api/agent/status', undefined, AgentStatusSchema),
   agentSnapshot: () => req<AgentSnapshot>('/api/agent/snapshot', undefined, AgentSnapshotSchema),

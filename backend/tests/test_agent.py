@@ -480,3 +480,84 @@ def test_memory_service_is_best_effort_and_can_be_disabled(agent_env, monkeypatc
     assert memory_service.configured() is False
     assert memory_service.build_context("q", session_id="s", user_id="u") == ""
     assert memory_service.save_fact("fact", user_id="u") is False
+
+
+# ---------------------------------------------------------------- multi-conversation management
+
+
+def test_conversations_create_list_close_delete_and_isolated_sessions(client, register_user, auth_headers, agent_env, monkeypatch):
+    user = register_user(name="Ada")
+    h = auth_headers(user["token"])
+    captured: list[dict] = []
+
+    def fake_invoke(payload, timeout=90.0, session_id=None):
+        captured.append({"payload": payload, "session_id": session_id})
+        return f"Reply #{len(captured)}"
+
+    monkeypatch.setattr(agent_engine, "invoke", fake_invoke)
+
+    first = client.post("/api/agent/conversations", json={}, headers=h)
+    assert first.status_code == 200
+    first_conv = first.json()
+    assert first_conv["title"] == "New conversation" and first_conv["closed"] is False and first_conv["messageCount"] == 0
+    second = client.post("/api/agent/conversations", json={"title": "Research thread"}, headers=h)
+    second_conv = second.json()
+    assert second_conv["title"] == "Research thread"
+
+    chatted = client.post("/api/agent/chat", json={"message": "Hello first thread", "conversationId": first_conv["id"]}, headers=h)
+    assert chatted.status_code == 200
+    client.post("/api/agent/chat", json={"message": "Hello second thread", "conversationId": second_conv["id"]}, headers=h)
+    assert captured[0]["session_id"] != captured[1]["session_id"]
+    assert captured[0]["session_id"].startswith("st-") and captured[1]["session_id"].startswith("st-")
+
+    # Messages are scoped per conversation; the first conversation got an automatic title.
+    first_messages = client.get(f"/api/agent/conversations/{first_conv['id']}/messages", headers=h).json()
+    second_messages = client.get(f"/api/agent/conversations/{second_conv['id']}/messages", headers=h).json()
+    assert [m["text"] for m in first_messages] == ["Hello first thread", "Reply #1"]
+    assert [m["text"] for m in second_messages] == ["Hello second thread", "Reply #2"]
+
+    listed = client.get("/api/agent/conversations", headers=h).json()
+    by_id = {c["id"]: c for c in listed}
+    assert set(by_id) == {first_conv["id"], second_conv["id"]}
+    assert by_id[first_conv["id"]]["title"] == "Hello first thread"
+    assert by_id[first_conv["id"]]["messageCount"] == 2 and by_id[first_conv["id"]]["preview"] == "Reply #1"
+
+    # Closing makes the conversation read-only but still listable.
+    closed = client.post(f"/api/agent/conversations/{first_conv['id']}/close", headers=h)
+    assert closed.status_code == 200 and closed.json()["closed"] is True and closed.json()["closedAt"]
+    rejected = client.post("/api/agent/chat", json={"message": "Can I still talk?", "conversationId": first_conv["id"]}, headers=h)
+    assert rejected.status_code == 409 and "closed" in rejected.json()["detail"].lower()
+
+    # Deleting removes the conversation and its archived messages.
+    assert client.delete(f"/api/agent/conversations/{first_conv['id']}", headers=h).status_code == 200
+    assert client.get(f"/api/agent/conversations/{first_conv['id']}/messages", headers=h).status_code == 404
+    remaining = client.get("/api/agent/conversations", headers=h).json()
+    assert [c["id"] for c in remaining] == [second_conv["id"]]
+    assert client.get(f"/api/agent/conversations/{second_conv['id']}/messages", headers=h).json() == second_messages
+
+    # Another tenant cannot see or touch these conversations.
+    other = register_user(email="other@example.com")
+    other_headers = auth_headers(other["token"])
+    assert client.get("/api/agent/conversations", headers=other_headers).json() == []
+    assert client.get(f"/api/agent/conversations/{second_conv['id']}/messages", headers=other_headers).status_code == 404
+    assert client.delete(f"/api/agent/conversations/{second_conv['id']}", headers=other_headers).status_code == 404
+
+
+def test_legacy_messages_migrate_into_a_default_conversation(client, register_user, auth_headers):
+    user = register_user()
+    h = auth_headers(user["token"])
+    with run_as(user["user"]["id"]):
+        repo.insert(
+            "agent_messages",
+            {"role": "user", "text": "Legacy question", "date": "2026-12-28", "ts": "2026-12-28T10:00:00+00:00"},
+        )
+        repo.insert(
+            "agent_messages",
+            {"role": "assistant", "text": "Legacy reply", "date": "2026-12-28", "ts": "2026-12-28T10:00:01+00:00"},
+        )
+    conversations = client.get("/api/agent/conversations", headers=h).json()
+    assert len(conversations) == 1 and conversations[0]["title"] == "Legacy question" and conversations[0]["messageCount"] == 2
+    legacy = client.get("/api/agent/history", headers=h).json()
+    assert [(m["role"], m["text"]) for m in legacy] == [("user", "Legacy question"), ("assistant", "Legacy reply")]
+    scoped = client.get(f"/api/agent/conversations/{conversations[0]['id']}/messages", headers=h).json()
+    assert [(m["role"], m["text"]) for m in scoped] == [("user", "Legacy question"), ("assistant", "Legacy reply")]

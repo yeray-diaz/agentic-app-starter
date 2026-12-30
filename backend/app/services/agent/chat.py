@@ -20,12 +20,12 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ...clock import clock
-from ...errors import ServiceUnavailable, ValidationError
+from ...errors import Conflict, ServiceUnavailable, ValidationError
 from ...repository import Repo, current_repo
 from . import memory_service
 from .context import context
 from .engine import agent_engine, agent_engine_config, ensure_configured
-from .memory import _store_message, current_session_id, history
+from .memory import _store_message, current_session_id, get_conversation, history, open_conversation
 from .remote import build_payload
 
 MAX_REPLY_JSON_CHARS = 8000
@@ -51,7 +51,12 @@ def _iso_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def chat(message: str, insight_context: str | None = None, store: Repo | None = None) -> dict[str, Any]:
+def chat(
+    message: str,
+    insight_context: str | None = None,
+    store: Repo | None = None,
+    conversation_id: str | None = None,
+) -> dict[str, Any]:
     repo = store or current_repo()
     text = (message or "").strip()
     if not text:
@@ -59,8 +64,16 @@ def chat(message: str, insight_context: str | None = None, store: Repo | None = 
     if len(text) > 4000:
         raise ValidationError("Message is too long (4000 characters max)")
     ensure_configured()
-    session_id = current_session_id(repo)
-    user_turn = _store_message("user", text, repo)
+    if conversation_id:
+        conv = get_conversation(conversation_id, repo)
+        if conv.get("closedAt"):
+            raise Conflict("Conversation is closed")
+    else:
+        conv = open_conversation(repo, create=True)
+        assert conv is not None
+        conversation_id = conv["id"]
+    session_id = str(conv.get("sessionId") or current_session_id(repo))
+    user_turn = _store_message("user", text, repo, conversation_id=conversation_id)
     turn_id = str(user_turn.get("id") or uuid.uuid4().hex)
     # Long-term memory is owned by FastAPI (hosted Memory SDK, explicit per-user scope);
     # retrieved context travels in the invoke payload and turns are recorded for extraction.
@@ -80,9 +93,10 @@ def chat(message: str, insight_context: str | None = None, store: Repo | None = 
         session_id=session_id,
         turn_id=turn_id,
         memory_context=memory_context,
+        conversation_id=conversation_id,
     )
     reply = agent_engine.invoke(payload, session_id=session_id)
-    _store_message("assistant", reply, repo)
+    _store_message("assistant", reply, repo, conversation_id=conversation_id)
     memory_service.record_turn("assistant", reply, session_id=session_id, idempotency_key=f"{session_id}:{turn_id}:assistant")
     return {"reply": reply, "mode": "llm"}
 
@@ -115,9 +129,12 @@ def summary(store: Repo | None = None) -> dict[str, Any]:
     return {"headline": headline, "body": body, "highlights": highlights, "generatedAt": _iso_now()}
 
 
-def history_payload(store: Repo | None = None) -> list[dict[str, Any]]:
+def history_payload(store: Repo | None = None, conversation_id: str | None = None) -> list[dict[str, Any]]:
     repo = store or current_repo()
-    return [{"role": m["role"], "text": m["text"], "ts": m.get("ts"), "id": m["id"]} for m in history(80, repo)]
+    return [
+        {"role": m["role"], "text": m["text"], "ts": m.get("ts"), "id": m["id"]}
+        for m in history(80, repo, conversation_id)
+    ]
 
 
 def status(store: Repo | None = None) -> dict[str, Any]:
