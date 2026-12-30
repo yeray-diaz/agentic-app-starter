@@ -22,6 +22,7 @@ def _email_env(monkeypatch):
         "STARTER_SMTP_USER",
         "STARTER_SMTP_PASSWORD",
         "STARTER_DAILY_DIGEST_HOUR",
+        "RESEND_API_KEY",
     ):
         monkeypatch.delenv(key, raising=False)
 
@@ -72,6 +73,38 @@ def test_smtp_provider_sends_and_records_failures(monkeypatch):
     with run_as("tenant-smtp"):
         failed = email_service.send_email("owner@example.com", "Digest", "<p>Body</p>", "Body", repo=repo)
         assert failed["ok"] is False and "smtp down" in failed["error"]
+
+
+def test_resend_api_key_fallback_uses_resend_smtp(monkeypatch):
+    class FakeSMTP:
+        seen = []
+
+        def __init__(self, host, port, timeout=20):
+            FakeSMTP.seen.append(("host", host, port))
+
+        def starttls(self, context=None):
+            pass
+
+        def login(self, user, password):
+            FakeSMTP.seen.append(("login", user, password))
+
+        def send_message(self, msg):
+            FakeSMTP.seen.append(("sent", msg["To"]))
+
+        def quit(self):
+            pass
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_test_placeholder_key")
+    monkeypatch.setenv("STARTER_EMAIL_FROM", "digest@example.com")
+    monkeypatch.setattr("smtplib.SMTP", FakeSMTP)
+    cfg = email_service.email_config()
+    assert cfg["provider"] == "smtp" and cfg["host"] == "smtp.resend.com" and cfg["user"] == "resend" and cfg["password"] == "re_test_placeholder_key"
+    with run_as("tenant-resend"):
+        res = email_service.send_email("owner@example.com", "Digest", "<p>Body</p>", "Body", repo=repo)
+        assert res["ok"] is True and res["provider"] == "smtp"
+        assert ("host", "smtp.resend.com", 587) in FakeSMTP.seen
+        assert ("login", "resend", "re_test_placeholder_key") in FakeSMTP.seen
+        assert ("sent", "owner@example.com") in FakeSMTP.seen
 
 
 def test_render_digest_escapes_html_and_builds_text_and_links():

@@ -34,7 +34,8 @@ def _iso_now() -> str:
 
 
 def email_config() -> dict[str, Any]:
-    provider = (_env("EMAIL_PROVIDER") or ("smtp" if _env("SMTP_HOST") else "console")).lower()
+    resend_key = os.environ.get("RESEND_API_KEY", "").strip()
+    provider = (_env("EMAIL_PROVIDER") or ("smtp" if (_env("SMTP_HOST") or resend_key) else "console")).lower()
     try:
         port = int(_env("SMTP_PORT", "587") or "587")
     except ValueError:
@@ -43,10 +44,10 @@ def email_config() -> dict[str, Any]:
         "provider": provider,
         "from": _env("EMAIL_FROM"),
         "replyTo": _env("EMAIL_REPLY_TO"),
-        "host": _env("SMTP_HOST"),
+        "host": _env("SMTP_HOST") or ("smtp.resend.com" if resend_key else ""),
         "port": port,
-        "user": _env("SMTP_USER"),
-        "password": _env("SMTP_PASSWORD"),
+        "user": _env("SMTP_USER") or ("resend" if resend_key else ""),
+        "password": _env("SMTP_PASSWORD") or resend_key,
         "starttls": _env("SMTP_STARTTLS", "1").lower() not in ("0", "false", "no", "off"),
         "ssl": _env("SMTP_SSL", "0").lower() in ("1", "true", "yes", "on"),
     }
