@@ -75,6 +75,8 @@ export function AgentPanel() {
   const [listOpen, setListOpen] = React.useState(false)
   const [convBusy, setConvBusy] = React.useState(false)
   const autoCreateRef = React.useRef(false)
+  const activeIdRef = React.useRef<string | null>(activeId)
+  activeIdRef.current = activeId
   const historyRef = React.useRef<HTMLDivElement>(null)
   const scrollInitializedRef = React.useRef<string | null>(null)
 
@@ -137,6 +139,7 @@ export function AgentPanel() {
   const sendMessage = async (text: string, insightContext?: string) => {
     const message = text.trim()
     if (!message || sending || !activeId || activeClosed) return
+    const targetConversationId = activeId
     const tempId = `local-${Date.now()}`
     const optimistic: AgentMessage = { id: tempId, role: 'user', text: message, ts: new Date().toISOString() }
     setMessages((m) => [...m, optimistic])
@@ -144,16 +147,18 @@ export function AgentPanel() {
     setError('')
     setSending(true)
     try {
-      const res = await api.agentChat(message, insightContext, activeId)
+      const res = await api.agentChat(message, insightContext, targetConversationId)
       track('agent_message_sent') // scaffold:analytics
-      setMessages((m) => [...m, { id: `local-reply-${Date.now()}`, role: 'assistant', text: res.reply, ts: new Date().toISOString() }])
-      historyQ.reload()
+      if (activeIdRef.current === targetConversationId) {
+        setMessages((m) => [...m, { id: `local-reply-${Date.now()}`, role: 'assistant', text: res.reply, ts: new Date().toISOString() }])
+      }
+      invalidateQueries(`agent-conversation:${targetConversationId}`)
       reloadConversations()
       invalidateQueries('agent-insight')
     } catch (e) {
       setError(formatApiError(e))
-      setMessages((m) => m.filter((item) => item.id !== tempId))
-      historyQ.reload()
+      if (activeIdRef.current === targetConversationId) setMessages((m) => m.filter((item) => item.id !== tempId))
+      invalidateQueries(`agent-conversation:${targetConversationId}`)
     } finally {
       setSending(false)
     }
