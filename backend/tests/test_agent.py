@@ -86,11 +86,15 @@ def test_tool_schemas_stay_in_sync_with_registry():
 def test_run_tool_crud_and_audit():
     mode_token = set_auth_mode("agent")
     try:
+        from datetime import timedelta
+        from app.clock import clock as _clock
+
+        future = (_clock.today() + timedelta(days=2)).isoformat()
         assert json.loads(run_tool("list_items", {})) == {"count": 0, "items": []}
-        created = run_tool("create_item", {"title": "Agent item", "dueDate": "2026-12-30", "priority": 1, "notes": "from tool"})
+        created = run_tool("create_item", {"title": "Agent item", "dueDate": future, "priority": 1, "notes": "from tool"})
         assert created.startswith("Created item 'Agent item' (id ")
         listed = json.loads(run_tool("list_items", {"status": "open"}))
-        assert listed["count"] == 1 and listed["items"][0]["title"] == "Agent item" and listed["items"][0]["dueDate"] == "2026-12-30"
+        assert listed["count"] == 1 and listed["items"][0]["title"] == "Agent item" and listed["items"][0]["dueDate"] == future
 
         invalid = run_tool("create_item", {"title": "Bad date", "dueDate": "30-12-2026"})
         assert invalid.startswith("Tool error: dueDate")

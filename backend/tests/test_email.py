@@ -95,6 +95,7 @@ def test_resend_api_key_fallback_uses_resend_smtp(monkeypatch):
             pass
 
     monkeypatch.setenv("RESEND_API_KEY", "re_test_placeholder_key")
+    monkeypatch.setenv("STARTER_EMAIL_PROVIDER", "smtp")
     monkeypatch.setenv("STARTER_EMAIL_FROM", "digest@example.com")
     monkeypatch.setattr("smtplib.SMTP", FakeSMTP)
     cfg = email_service.email_config()
@@ -105,6 +106,33 @@ def test_resend_api_key_fallback_uses_resend_smtp(monkeypatch):
         assert ("host", "smtp.resend.com", 587) in FakeSMTP.seen
         assert ("login", "resend", "re_test_placeholder_key") in FakeSMTP.seen
         assert ("sent", "owner@example.com") in FakeSMTP.seen
+
+
+def test_resend_provider_uses_http_api(monkeypatch):
+    calls = []
+
+    class FakeResp:
+        status_code = 200
+        content = b"{}"
+        text = "{}"
+
+        def json(self):
+            return {"id": "re_email_123"}
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        calls.append((url, headers, json, timeout))
+        return FakeResp()
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_test_placeholder_key")
+    monkeypatch.setenv("STARTER_EMAIL_PROVIDER", "resend")
+    monkeypatch.setenv("STARTER_EMAIL_FROM", "digest@example.com")
+    monkeypatch.setattr(email_service.httpx, "post", fake_post)
+    with run_as("tenant-resend-api"):
+        res = email_service.send_email("owner@example.com", "Digest", "<p>Body</p>", "Body", repo=repo)
+        assert res["ok"] is True and res["provider"] == "resend" and res["id"] == "re_email_123"
+        assert calls and calls[0][0] == "https://api.resend.com/emails"
+        assert calls[0][1]["Authorization"] == "Bearer re_test_placeholder_key"
+        assert calls[0][2]["to"] == ["owner@example.com"] and calls[0][2]["from"] == "digest@example.com"
 
 
 def test_render_digest_escapes_html_and_builds_text_and_links():

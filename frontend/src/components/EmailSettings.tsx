@@ -67,7 +67,7 @@ export function EmailSettings() {
             One concise summary email per day at your chosen local time. You can disable it at any time.
           </p>
         </div>
-        <span className="pill shrink-0">{data ? (data.configured ? `SMTP · ${data.provider}` : 'not configured') : 'loading'}</span>
+        <span className="pill shrink-0">{data ? (data.configured ? (data.provider === 'console' ? 'console (log only)' : data.provider === 'resend' ? 'Resend API' : `SMTP · ${data.provider}`) : 'not configured') : 'loading'}</span>
       </div>
 
       {error ? (

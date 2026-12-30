@@ -16,7 +16,7 @@ from typing import Any, Callable
 from ..clock import Clock
 from ..repository import Repo
 from ..tenancy import current_user_id
-from .email import email_config, send_email
+from .email import configured as email_configured, email_config, send_email
 
 PREFS_COLLECTION = "email_prefs"
 RUNS_COLLECTION = "workflow_runs"
@@ -70,7 +70,7 @@ def prefs_payload(repo: Repo, *, default_to: str | None = None) -> dict[str, Any
     prefs = get_prefs(repo, default_to=default_to)
     return {
         **prefs,
-        "configured": bool(cfg["provider"] == "smtp" and cfg["host"] and cfg["from"]) or cfg["provider"] == "console",
+        "configured": email_configured(),
         "provider": cfg["provider"],
         "fromAddress": cfg["from"],
     }

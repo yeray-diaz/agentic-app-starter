@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from email.message import EmailMessage
 from typing import Any
 
+import httpx
+
 from ..repository import Repo, current_repo
 
 log = logging.getLogger("starter.email")
@@ -35,7 +37,7 @@ def _iso_now() -> str:
 
 def email_config() -> dict[str, Any]:
     resend_key = os.environ.get("RESEND_API_KEY", "").strip()
-    provider = (_env("EMAIL_PROVIDER") or ("smtp" if (_env("SMTP_HOST") or resend_key) else "console")).lower()
+    provider = (_env("EMAIL_PROVIDER") or ("resend" if resend_key else ("smtp" if _env("SMTP_HOST") else "console"))).lower()
     try:
         port = int(_env("SMTP_PORT", "587") or "587")
     except ValueError:
@@ -59,6 +61,8 @@ def configured() -> bool:
         return True
     if cfg["provider"] == "smtp":
         return bool(cfg["host"] and cfg["from"])
+    if cfg["provider"] == "resend":
+        return bool(cfg["password"] and cfg["from"])
     return False
 
 
@@ -84,6 +88,40 @@ def send_email(to: str, subject: str, html: str, text: str, *, repo: Repo | None
         log.info("email (console provider) to=%s subject=%s", recipient, subject)
         result = {"ok": True, "provider": "console", "to": recipient, "id": f"console-{uuid.uuid4().hex[:12]}"}
         _record(store, {"to": recipient, "subject": subject, "kind": kind, "provider": "console", "ok": True, "error": ""})
+        return result
+    if provider == "resend":
+        if not cfg["password"] or not cfg["from"]:
+            result = {"ok": False, "provider": "resend", "to": recipient, "error": "RESEND_API_KEY and EMAIL_FROM are required"}
+            _record(store, {"to": recipient, "subject": subject, "kind": kind, "provider": "resend", "ok": False, "error": result["error"]})
+            return result
+        payload: dict[str, Any] = {"from": cfg["from"], "to": [recipient], "subject": subject, "html": html, "text": text}
+        if cfg["replyTo"]:
+            payload["reply_to"] = cfg["replyTo"]
+        error = ""
+        ok = False
+        resend_id = ""
+        try:
+            resp = httpx.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {cfg['password']}", "Content-Type": "application/json", "User-Agent": "agentic-app-starter/1.0"},
+                json=payload,
+                timeout=20.0,
+            )
+            if resp.status_code >= 400:
+                try:
+                    detail = resp.json().get("message") or resp.text[:200]
+                except Exception:  # noqa: BLE001
+                    detail = resp.text[:200]
+                error = f"resend HTTP {resp.status_code}: {detail}"[:300]
+            else:
+                data = resp.json() if resp.content else {}
+                resend_id = str(data.get("id") or f"resend-{uuid.uuid4().hex[:12]}")
+                ok = True
+        except Exception as exc:  # noqa: BLE001
+            error = f"{type(exc).__name__}: {exc}"[:300]
+            log.warning("email send failed to=%s provider=resend: %s", recipient, type(exc).__name__)
+        result = {"ok": ok, "provider": "resend", "to": recipient, **({"id": resend_id} if ok else {}), **({"error": error} if error else {})}
+        _record(store, {"to": recipient, "subject": subject, "kind": kind, "provider": "resend", "ok": ok, "error": error})
         return result
     if provider != "smtp":
         result = {"ok": False, "provider": provider, "to": recipient, "error": f"unknown email provider {provider}"}
