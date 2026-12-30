@@ -54,12 +54,17 @@ export function AgentPanel() {
 
   const historyQ = useQuery(
     configured && activeId ? `agent-conversation:${activeId}` : null,
-    () => api.agentConversationMessages(activeId as string),
+    async () => {
+      const conversationId = activeId as string
+      return { conversationId, messages: await api.agentConversationMessages(conversationId) }
+    },
   )
+  const historyMessages = historyQ.data && historyQ.data.conversationId === activeId ? historyQ.data.messages : undefined
+  const historyLoading = Boolean(activeId) && historyMessages === undefined && !historyQ.error
   const [messages, setMessages] = React.useState<AgentMessage[]>([])
   React.useEffect(() => {
-    setMessages(historyQ.data ?? [])
-  }, [historyQ.data, activeId])
+    setMessages(historyMessages ?? [])
+  }, [historyMessages, activeId])
 
   const [input, setInput] = React.useState('')
   const [sending, setSending] = React.useState(false)
@@ -84,11 +89,11 @@ export function AgentPanel() {
 
   // Jump straight to the end when opening/switching a conversation; animate smooth on new turns.
   React.useLayoutEffect(() => {
-    if (!activeId || historyQ.loading) return
+    if (!activeId || historyLoading) return
     const firstForConversation = scrollInitializedRef.current !== activeId
     if (firstForConversation) scrollInitializedRef.current = activeId
     scrollToEnd(!firstForConversation)
-  }, [activeId, historyQ.loading, messages, sending, scrollToEnd])
+  }, [activeId, historyLoading, messages, sending, scrollToEnd])
 
   const reloadConversations = conversationsQ.reload
   const createConversation = React.useCallback(async () => {
@@ -397,7 +402,7 @@ export function AgentPanel() {
               <p role="alert" className="text-[12px] text-rose-300">
                 Couldn’t load the conversation. {formatApiError(historyQ.error)}
               </p>
-            ) : historyQ.loading && messages.length === 0 ? (
+            ) : historyLoading && messages.length === 0 ? (
               <p className="text-[12px] text-white/45">Loading conversation…</p>
             ) : messages.length === 0 ? (
               <p className="text-[12px] text-white/45">No messages yet. Ask the agent what’s open, or tell it to add an item.</p>
