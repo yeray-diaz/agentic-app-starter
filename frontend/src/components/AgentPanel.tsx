@@ -64,6 +64,9 @@ export function AgentPanel() {
   const historyLoading = Boolean(activeId) && historyMessages === undefined && !historyQ.error
   const [messages, setMessages] = React.useState<AgentMessage[]>([])
   React.useEffect(() => {
+    const switched = syncedConversationRef.current !== activeId
+    if (sendingConversationRef.current === activeId && !switched) return
+    syncedConversationRef.current = activeId
     setMessages(historyMessages ?? [])
   }, [historyMessages, activeId])
 
@@ -79,6 +82,8 @@ export function AgentPanel() {
   const autoCreateRef = React.useRef(false)
   const activeIdRef = React.useRef<string | null>(activeId)
   activeIdRef.current = activeId
+  const sendingConversationRef = React.useRef<string | null>(null)
+  const syncedConversationRef = React.useRef<string | null>(null)
   const historyRef = React.useRef<HTMLDivElement>(null)
   const scrollInitializedRef = React.useRef<string | null>(null)
 
@@ -148,6 +153,7 @@ export function AgentPanel() {
     setMessages((m) => [...m, optimistic])
     setInput('')
     setError('')
+    sendingConversationRef.current = targetConversationId
     setSending(true)
     setStreamingReplyId(null)
     let displayed = false
@@ -187,6 +193,7 @@ export function AgentPanel() {
       invalidateQueries(`agent-conversation:${targetConversationId}`)
     } finally {
       stream.cancel()
+      if (sendingConversationRef.current === targetConversationId) sendingConversationRef.current = null
       setSending(false)
       setStreamingReplyId(null)
     }
