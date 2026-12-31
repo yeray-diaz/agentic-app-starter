@@ -35,7 +35,7 @@ export function AgentPanel() {
   const { data: insight, error: insightError } = useQuery<AgentInsight>(
     configured ? 'agent-insight:dashboard' : null,
     () => api.agentInsight('dashboard'),
-    { staleMs: 120_000 },
+    { staleMs: 45_000 },
   )
 
   const conversationsQ = useQuery(configured ? 'agent-conversations' : null, api.agentConversations)

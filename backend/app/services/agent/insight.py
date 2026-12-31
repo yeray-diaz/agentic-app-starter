@@ -22,6 +22,13 @@ from .engine import agent_engine, ensure_configured
 from .remote import build_payload
 
 SURFACES = ("dashboard", "items", "settings")
+SURFACE_FOCUS = {
+    "dashboard": "an overall workspace pattern, risk or next action — not a generic status summary",
+    "items": "the item list: a specific item, due date, priority, overdue/completion pattern",
+    "settings": "profile, timezone, reminders, notifications, integrations or account setup — not task advice",
+}
+INSIGHT_CACHE_SECONDS = 45
+RECENT_INSIGHT_LIMIT = 8
 SURFACE_LABELS = {
     "dashboard": "Dashboard",
     "items": "Items",
@@ -80,10 +87,62 @@ def _insight_signature(ctx: dict[str, Any], surface: str, entity_id: str | None,
     return hashlib.sha256(blob).hexdigest()
 
 
-def _cached_insight(store: Repo, surface: str, entity_id: str | None, day: str | None, signature: str) -> dict[str, Any] | None:
+def _norm(text: str) -> str:
+    return " ".join(str(text or "").lower().split())
+
+
+def _recent_insights(store: Repo, limit: int = RECENT_INSIGHT_LIMIT) -> list[dict[str, Any]]:
+    """Recent insights already shown to this user across screens and previous generations."""
+    entries: list[dict[str, Any]] = []
+    for row in store.list(COLLECTION):
+        insight = row.get("insight") if isinstance(row.get("insight"), dict) else {}
+        if insight.get("title") and insight.get("message"):
+            entries.append(
+                {
+                    "surface": str(row.get("surface") or ""),
+                    "title": str(insight.get("title") or ""),
+                    "message": str(insight.get("message") or ""),
+                    "at": str(row.get("cachedAt") or insight.get("generatedAt") or ""),
+                }
+            )
+        for old in row.get("history") or []:
+            if isinstance(old, dict) and old.get("title") and old.get("message"):
+                entries.append(
+                    {
+                        "surface": str(old.get("surface") or ""),
+                        "title": str(old.get("title") or ""),
+                        "message": str(old.get("message") or ""),
+                        "at": str(old.get("cachedAt") or old.get("generatedAt") or ""),
+                    }
+                )
+    entries.sort(key=lambda e: e.get("at") or "", reverse=True)
+    seen: set[tuple[str, str]] = set()
+    out: list[dict[str, Any]] = []
+    for entry in entries:
+        key = (_norm(entry["title"]), _norm(entry["message"])[:160])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(entry)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _recent_block(recent: list[dict[str, Any]]) -> str:
+    if not recent:
+        return ""
+    lines = [f"- [{r['surface'] or 'insight'}] {r['title']} — {r['message'][:180]}" for r in recent]
+    return (
+        "\nAlready shown to this user (do NOT repeat these topics, facts, titles, opening lines or phrasing; "
+        "pick a genuinely different observation and angle for this screen):\n" + "\n".join(lines) + "\n"
+    )
+
+
+def _cached_row(store: Repo, surface: str, entity_id: str | None, day: str | None) -> dict[str, Any] | None:
     key_entity = entity_id or ""
     key_date = day or ""
-    row = next(
+    return next(
         (
             r
             for r in store.list(COLLECTION)
@@ -91,7 +150,29 @@ def _cached_insight(store: Repo, surface: str, entity_id: str | None, day: str |
         ),
         None,
     )
+
+
+def _cached_insight(
+    store: Repo,
+    surface: str,
+    entity_id: str | None,
+    day: str | None,
+    signature: str,
+    now_utc: datetime,
+) -> dict[str, Any] | None:
+    row = _cached_row(store, surface, entity_id, day)
     if not row or row.get("signature") != signature or not isinstance(row.get("insight"), dict):
+        return None
+    cached_at = row.get("cachedAt")
+    if not cached_at:
+        return None
+    try:
+        cached_dt = datetime.fromisoformat(str(cached_at))
+    except ValueError:
+        return None
+    if cached_dt.tzinfo is None:
+        cached_dt = cached_dt.replace(tzinfo=timezone.utc)
+    if (now_utc - cached_dt).total_seconds() > INSIGHT_CACHE_SECONDS:
         return None
     insight = dict(row["insight"])
     insight["surface"] = surface
@@ -111,15 +192,19 @@ def surface_insight(
     if surface not in SURFACES:
         surface = "dashboard"
     local_now = now or clock.now(repo)
+    now_utc = datetime.now(timezone.utc)
     ctx = context(local_now, repo)
     signature = _insight_signature(ctx, surface, entity_id, day, local_now)
-    cached = _cached_insight(repo, surface, entity_id, day, signature)
+    cached = _cached_insight(repo, surface, entity_id, day, signature, now_utc)
     if cached is not None:
         return cached
     data = _surface_data(ctx, surface, entity_id, day)
+    recent = _recent_block(_recent_insights(repo))
     message = (
         f"Screen: {SURFACE_LABELS[surface]} ({surface}). "
+        f"Focus on {SURFACE_FOCUS.get(surface, 'this screen only')}. "
         f"Screen context (JSON): {json.dumps(data['surfaceData'], default=str)}\n"
+        f"{recent}"
         'Return ONLY a JSON object with keys "title" (<= 60 chars), "message" (2 short sentences, <= 55 words, '
         'grounded in real numbers from the snapshot, ending with one curious question), "tone" '
         '("focus"|"praise"|"nudge"|"reflect") and "chips" (2-3 objects {"label","prompt"}). Never shame the user.'
@@ -137,6 +222,20 @@ def surface_insight(
         **parsed,
         "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
+    existing = _cached_row(repo, surface, entity_id, day)
+    history: list[dict[str, Any]] = list((existing or {}).get("history") or [])
+    prev = (existing or {}).get("insight")
+    if isinstance(prev, dict) and prev.get("title") and prev.get("message"):
+        history.append(
+            {
+                "surface": surface,
+                "title": prev.get("title"),
+                "message": prev.get("message"),
+                "tone": prev.get("tone"),
+                "cachedAt": (existing or {}).get("cachedAt") or prev.get("generatedAt") or "",
+            }
+        )
+    history = history[-12:]
     repo.upsert_by(
         COLLECTION,
         {"surface": surface, "entityId": entity_id or "", "dateKey": day or ""},
@@ -146,7 +245,8 @@ def surface_insight(
             "dateKey": day or "",
             "signature": signature,
             "insight": insight,
-            "cachedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "cachedAt": now_utc.isoformat(timespec="seconds"),
+            "history": history,
         },
     )
     return insight

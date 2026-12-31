@@ -661,3 +661,44 @@ def test_chat_stream_endpoint_emits_deltas_and_archives_final_reply(client, regi
     res2 = client.post("/api/agent/chat/stream", json={"message": "Again", "conversationId": conv["id"]}, headers=h)
     events2 = [_json.loads(line[5:].strip()) for line in res2.text.splitlines() if line.startswith("data:")]
     assert events2 == [{"type": "error", "detail": "upstream failed"}]
+
+
+def test_insight_prompts_are_surface_specific_and_avoid_recent_repeats(client, register_user, auth_headers, agent_env, monkeypatch):
+    user = register_user()
+    uid = user["user"]["id"]
+    h = auth_headers(user["token"])
+    calls: list[dict] = []
+    replies = [
+        json.dumps({"title": "First dashboard read", "message": "Look at the overdue item. What next?", "tone": "focus", "chips": []}),
+        json.dumps({"title": "Items-specific read", "message": "Two open items share a date. Which matters first?", "tone": "nudge", "chips": []}),
+        json.dumps({"title": "Fresh dashboard read", "message": "A new pattern appeared today. What changed?", "tone": "reflect", "chips": []}),
+    ]
+
+    def fake_invoke(payload, timeout=90.0, session_id=None):
+        calls.append(payload)
+        return replies[len(calls) - 1]
+
+    monkeypatch.setattr(agent_engine, "invoke", fake_invoke)
+    first = client.get("/api/agent/insight?surface=dashboard", headers=h)
+    assert first.status_code == 200 and first.json()["title"] == "First dashboard read"
+    assert "Focus on the item list" not in calls[0]["message"]
+    assert "Already shown to this user" not in calls[0]["message"]
+
+    second = client.get("/api/agent/insight?surface=items", headers=h)
+    assert second.status_code == 200 and second.json()["title"] == "Items-specific read"
+    assert "Focus on the item list" in calls[1]["message"]
+    assert "Already shown to this user" in calls[1]["message"] and "First dashboard read" in calls[1]["message"]
+
+    # Rotate the cached dashboard insight after its short TTL; the prompt includes the previous read
+    # and the stored history keeps it for future variety checks.
+    with run_as(uid):
+        row = next(r for r in repo.list("agent_insights") if r.get("surface") == "dashboard")
+        repo.update("agent_insights", row["id"], {"cachedAt": "2020-01-01T00:00:00+00:00"})
+    third = client.get("/api/agent/insight?surface=dashboard", headers=h)
+    assert third.status_code == 200 and third.json()["title"] == "Fresh dashboard read"
+    assert len(calls) == 3
+    assert "First dashboard insight" in calls[2]["message"] or "First dashboard read" in calls[2]["message"]
+    with run_as(uid):
+        row = next(r for r in repo.list("agent_insights") if r.get("surface") == "dashboard")
+        assert row["insight"]["title"] == "Fresh dashboard read"
+        assert any(item.get("title") == "First dashboard read" for item in row.get("history") or [])
