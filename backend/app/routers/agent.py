@@ -9,10 +9,12 @@ preserving tenant scoping, validation and the `agent_tool_calls` audit trail.
 
 from __future__ import annotations
 
-from typing import Any
+import json
+from typing import Any, Iterator
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..dependencies import AgentUseCasesDep, RepoDep, require_principal
@@ -72,12 +74,27 @@ def call_agent_tool(body: AgentToolIn, request: Request, store: RepoDep) -> dict
     return {"result": result}
 
 
+def _sse(events: Iterator[dict]) -> Iterator[str]:
+    for event in events:
+        yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+
 # ---------------------------------------------------------------- chat + structured tasks
 
 
 @router.post("/chat", response_model=AgentChatOut)
 def agent_chat(body: ChatIn, agent: AgentUseCasesDep) -> dict:
     return agent.chat(body.message, insight_context=body.insightContext, conversation_id=body.conversationId)
+
+
+@router.post("/chat/stream")
+def agent_chat_stream(body: ChatIn, agent: AgentUseCasesDep) -> StreamingResponse:
+    events = agent.chat_stream(body.message, insight_context=body.insightContext, conversation_id=body.conversationId)
+    return StreamingResponse(
+        _sse(events),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/summary", response_model=AgentSummary)

@@ -8,11 +8,12 @@ return 503.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
 import time
-from typing import Any
+from typing import Any, Iterator
 
 import httpx
 
@@ -132,6 +133,73 @@ class AgentEngineClient:
             log.error("Agent Engine response missing text: keys=%s", sorted(data.keys()))
             raise ServiceUnavailable("The agent returned an empty reply — please try again.")
         return response.strip()
+
+
+    def stream(self, payload: dict[str, Any], timeout: float = 90.0, session_id: str | None = None) -> Iterator[str]:
+        """Yield text increments from the Agent Engine invokeStream SSE endpoint."""
+        cfg = agent_engine_config()
+        if not cfg:
+            raise ServiceUnavailable(
+                "The agent requires Atlas Agent Engine — configure STARTER_AGENT_ENGINE_PROJECT_ID, _WORKSPACE_ID, _CLIENT_ID and _CLIENT_SECRET on the server."
+            )
+        url = f"{cfg['base']}/api/v1/projects/{cfg['project']}/workspaces/{cfg['workspace']}/invokeStream"
+        for attempt in range(2):
+            headers = {"Authorization": f"Bearer {self._access_token(cfg)}", "Content-Type": "application/json", "Accept": API_CONTRACT}
+            if session_id:
+                headers["X-Session-ID"] = session_id
+            try:
+                with httpx.stream("POST", url, headers=headers, json=payload, timeout=httpx.Timeout(timeout, connect=15.0)) as r:
+                    if r.status_code == 401 and attempt == 0:
+                        self._token = None
+                        continue
+                    if r.status_code >= 400:
+                        try:
+                            body = r.read().decode("utf-8", "replace")[:400]
+                        except Exception:  # noqa: BLE001
+                            body = ""
+                        log.error("Agent Engine stream failed: HTTP %s %s", r.status_code, body)
+                        raise ServiceUnavailable("The agent couldn't complete that turn — please try again.")
+                    text_seen = False
+                    for raw_line in r.iter_lines():
+                        line = (raw_line if isinstance(raw_line, str) else raw_line.decode("utf-8", "replace")).strip()
+                        if not line or line.startswith(":") or line.startswith("event:") or not line.startswith("data:"):
+                            continue
+                        data_str = line[5:].strip()
+                        if not data_str or data_str == "[DONE]":
+                            continue
+                        try:
+                            frame = json.loads(data_str)
+                        except ValueError:
+                            log.warning("Ignoring invalid Agent Engine stream frame")
+                            continue
+                        if not isinstance(frame, dict):
+                            continue
+                        chunk_type = str(frame.get("chunk_type") or frame.get("type") or "")
+                        if chunk_type == "text":
+                            content = frame.get("content")
+                            if isinstance(content, str) and content:
+                                text_seen = True
+                                yield content
+                        elif chunk_type == "error":
+                            detail = str(frame.get("content") or frame.get("error") or frame.get("message") or "unknown error")[:240]
+                            log.error("Agent Engine stream error: %s", detail)
+                            raise ServiceUnavailable("The agent couldn't complete that turn — please try again.")
+                        elif chunk_type == "done":
+                            if not text_seen:
+                                content = frame.get("content")
+                                if isinstance(content, str) and content.strip():
+                                    yield content
+                            return
+                    if not text_seen:
+                        log.error("Agent Engine stream ended without text")
+                        raise ServiceUnavailable("The agent returned an empty reply — please try again.")
+                    return
+            except ServiceUnavailable:
+                raise
+            except Exception:  # noqa: BLE001
+                log.exception("Agent Engine stream request failed")
+                raise ServiceUnavailable("Agent backend (Atlas Agent Engine) is unavailable right now.") from None
+        raise ServiceUnavailable("Agent backend (Atlas Agent Engine) is unavailable right now.")
 
 
 engine = AgentEngineClient()

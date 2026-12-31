@@ -561,3 +561,103 @@ def test_legacy_messages_migrate_into_a_default_conversation(client, register_us
     assert [(m["role"], m["text"]) for m in legacy] == [("user", "Legacy question"), ("assistant", "Legacy reply")]
     scoped = client.get(f"/api/agent/conversations/{conversations[0]['id']}/messages", headers=h).json()
     assert [(m["role"], m["text"]) for m in scoped] == [("user", "Legacy question"), ("assistant", "Legacy reply")]
+
+
+# ---------------------------------------------------------------- streaming chat
+
+
+class _FakeStreamContext:
+    def __init__(self, status_code=200, lines=None, body=b""):
+        self.status_code = status_code
+        self._lines = lines or []
+        self._body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def iter_lines(self):
+        return iter(self._lines)
+
+    def read(self):
+        return self._body
+
+
+def test_engine_stream_parses_sse_chunks_done_and_errors(agent_env, monkeypatch):
+    def fake_post(url, **kwargs):
+        return FakeResponse(200, {"access_token": "sa-token", "expires_in": 3600})
+
+    lines = [
+        'data: {"chunk_type":"step","content":"tool running"}',
+        "",
+        'data: {"chunk_type":"text","content":"Hello"}',
+        'data: {"chunk_type":"text","content":" world"}',
+        'data: {"chunk_type":"done","content":""}',
+    ]
+    seen = {}
+
+    def fake_stream(method, url, **kwargs):
+        seen.update({"method": method, "url": url, "kwargs": kwargs})
+        return _FakeStreamContext(200, lines=lines)
+
+    monkeypatch.setattr(engine_mod.httpx, "post", fake_post)
+    monkeypatch.setattr(engine_mod.httpx, "stream", fake_stream)
+    chunks = list(agent_engine.stream({"message": "hi"}, session_id="sess-1"))
+    assert chunks == ["Hello", " world"]
+    assert seen["method"] == "POST" and seen["url"].endswith("/invokeStream")
+    assert seen["kwargs"]["headers"]["X-Session-ID"] == "sess-1"
+    assert seen["kwargs"]["headers"]["Accept"] == engine_mod.API_CONTRACT
+
+    err = _FakeStreamContext(200, lines=['data: {"chunk_type":"error","content":"boom"}'])
+    monkeypatch.setattr(engine_mod.httpx, "stream", lambda *a, **k: err)
+    with pytest.raises(ServiceUnavailable, match="complete that turn"):
+        list(agent_engine.stream({"message": "hi"}))
+
+    bad_status = _FakeStreamContext(500, body=b"server error")
+    monkeypatch.setattr(engine_mod.httpx, "stream", lambda *a, **k: bad_status)
+    with pytest.raises(ServiceUnavailable, match="complete that turn"):
+        list(agent_engine.stream({"message": "hi"}))
+
+
+def test_chat_stream_endpoint_emits_deltas_and_archives_final_reply(client, register_user, auth_headers, agent_env, monkeypatch):
+    import json as _json
+
+    user = register_user(name="Ada")
+    h = auth_headers(user["token"])
+    conv = client.post("/api/agent/conversations", json={}, headers=h).json()
+    captured: list[dict] = []
+
+    def fake_stream(payload, timeout=90.0, session_id=None):
+        captured.append({"payload": payload, "session_id": session_id})
+        yield "Hello"
+        yield " "
+        yield "world"
+
+    monkeypatch.setattr(agent_engine, "stream", fake_stream)
+    res = client.post("/api/agent/chat/stream", json={"message": "Hi there", "conversationId": conv["id"]}, headers=h)
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("text/event-stream")
+    events = [_json.loads(line[5:].strip()) for line in res.text.splitlines() if line.startswith("data:")]
+    assert events[:3] == [
+        {"type": "delta", "text": "Hello"},
+        {"type": "delta", "text": " "},
+        {"type": "delta", "text": "world"},
+    ]
+    assert events[-1]["type"] == "done" and events[-1]["reply"] == "Hello world" and events[-1]["conversationId"] == conv["id"]
+    assert captured[0]["payload"]["message"] == "Hi there"
+    assert captured[0]["session_id"].startswith("st-")
+    assert captured[0]["payload"]["app_conversation_id"] == conv["id"]
+    history = client.get(f"/api/agent/conversations/{conv['id']}/messages", headers=h).json()
+    assert [(m["role"], m["text"]) for m in history] == [("user", "Hi there"), ("assistant", "Hello world")]
+
+    # A failing upstream stream becomes an SSE error event instead of dropping the connection silently.
+    def failing_stream(payload, timeout=90.0, session_id=None):
+        raise ServiceUnavailable("upstream failed")
+        yield ""
+
+    monkeypatch.setattr(agent_engine, "stream", failing_stream)
+    res2 = client.post("/api/agent/chat/stream", json={"message": "Again", "conversationId": conv["id"]}, headers=h)
+    events2 = [_json.loads(line[5:].strip()) for line in res2.text.splitlines() if line.startswith("data:")]
+    assert events2 == [{"type": "error", "detail": "upstream failed"}]

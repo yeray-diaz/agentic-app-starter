@@ -68,6 +68,7 @@ export function AgentPanel() {
 
   const [input, setInput] = React.useState('')
   const [sending, setSending] = React.useState(false)
+  const [streamingReplyId, setStreamingReplyId] = React.useState<string | null>(null)
   const [error, setError] = React.useState('')
   const [summary, setSummary] = React.useState<AgentSummary | null>(null)
   const [summaryBusy, setSummaryBusy] = React.useState(false)
@@ -141,26 +142,44 @@ export function AgentPanel() {
     if (!message || sending || !activeId || activeClosed) return
     const targetConversationId = activeId
     const tempId = `local-${Date.now()}`
+    const replyId = `local-reply-${Date.now()}`
     const optimistic: AgentMessage = { id: tempId, role: 'user', text: message, ts: new Date().toISOString() }
     setMessages((m) => [...m, optimistic])
     setInput('')
     setError('')
     setSending(true)
+    setStreamingReplyId(null)
+    let receivedDelta = false
     try {
-      const res = await api.agentChat(message, insightContext, targetConversationId)
-      track('agent_message_sent') // scaffold:analytics
+      const res = await api.agentChatStream(message, insightContext, targetConversationId, (delta) => {
+        if (!delta || activeIdRef.current !== targetConversationId) return
+        if (!receivedDelta) {
+          receivedDelta = true
+          setStreamingReplyId(replyId)
+          setMessages((m) => [...m, { id: replyId, role: 'assistant', text: delta, ts: new Date().toISOString() }])
+        } else {
+          setMessages((m) => m.map((item) => (item.id === replyId ? { ...item, text: `${item.text}${delta}` } : item)))
+        }
+      })
       if (activeIdRef.current === targetConversationId) {
-        setMessages((m) => [...m, { id: `local-reply-${Date.now()}`, role: 'assistant', text: res.reply, ts: new Date().toISOString() }])
+        if (receivedDelta) {
+          setMessages((m) => m.map((item) => (item.id === replyId ? { ...item, text: res.reply } : item)))
+        } else {
+          setMessages((m) => [...m, { id: replyId, role: 'assistant', text: res.reply, ts: new Date().toISOString() }])
+        }
       }
       invalidateQueries(`agent-conversation:${targetConversationId}`)
       reloadConversations()
       invalidateQueries('agent-insight')
     } catch (e) {
       setError(formatApiError(e))
-      if (activeIdRef.current === targetConversationId) setMessages((m) => m.filter((item) => item.id !== tempId))
+      if (activeIdRef.current === targetConversationId) {
+        setMessages((m) => m.filter((item) => item.id !== tempId && item.id !== replyId))
+      }
       invalidateQueries(`agent-conversation:${targetConversationId}`)
     } finally {
       setSending(false)
+      setStreamingReplyId(null)
     }
   }
 
@@ -414,7 +433,7 @@ export function AgentPanel() {
             ) : (
               messages.map((m, index) => (
                 <div
-                  key={m.id || `${m.ts}-${index}`}
+                  key={`${index}-${m.role}`}
                   className={`chat-bubble-in flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
                 >
                   <div
@@ -423,11 +442,16 @@ export function AgentPanel() {
                     }`}
                   >
                     {m.text}
+                    {m.id === streamingReplyId && (
+                      <span className="stream-caret" aria-hidden="true">
+                        ▍
+                      </span>
+                    )}
                   </div>
                 </div>
               ))
             )}
-            {sending && <TypingDots />}
+            {sending && !streamingReplyId && <TypingDots />}
           </div>
 
           {error && (

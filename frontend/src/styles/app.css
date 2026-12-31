@@ -284,3 +284,17 @@ select.input option {
     animation: none;
   }
 }
+
+@keyframes stream-caret-blink {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+.stream-caret {
+  margin-left: 1px;
+  animation: stream-caret-blink 1s steps(2, start) infinite;
+}

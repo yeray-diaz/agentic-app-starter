@@ -17,7 +17,7 @@ import json
 import os
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Iterator
 
 from ...clock import clock
 from ...errors import Conflict, ServiceUnavailable, ValidationError
@@ -99,6 +99,71 @@ def chat(
     _store_message("assistant", reply, repo, conversation_id=conversation_id)
     memory_service.record_turn("assistant", reply, session_id=session_id, idempotency_key=f"{session_id}:{turn_id}:assistant")
     return {"reply": reply, "mode": "llm"}
+
+
+def chat_stream(
+    message: str,
+    insight_context: str | None = None,
+    store: Repo | None = None,
+    conversation_id: str | None = None,
+) -> Iterator[dict[str, Any]]:
+    """Stream a chat turn as delta/done/error events while archiving the final turn."""
+    repo = store or current_repo()
+    text = (message or "").strip()
+    if not text:
+        raise ValidationError("Message is required")
+    if len(text) > 4000:
+        raise ValidationError("Message is too long (4000 characters max)")
+    ensure_configured()
+    if conversation_id:
+        conv = get_conversation(conversation_id, repo)
+        if conv.get("closedAt"):
+            raise Conflict("Conversation is closed")
+    else:
+        conv = open_conversation(repo, create=True)
+        assert conv is not None
+        conversation_id = conv["id"]
+    session_id = str(conv.get("sessionId") or current_session_id(repo))
+    user_turn = _store_message("user", text, repo, conversation_id=conversation_id)
+    turn_id = str(user_turn.get("id") or uuid.uuid4().hex)
+    memory_context = memory_service.build_context(text, session_id=session_id)
+    memory_service.record_turn("user", text, session_id=session_id, idempotency_key=f"{session_id}:{turn_id}:user")
+    agent_message = text
+    if insight_context and insight_context.strip():
+        agent_message = (
+            "Proactive insight currently shown to the user in the app:\n"
+            f"{insight_context.strip()[:1200]}\n\n"
+            f"User reply: {text}"
+        )
+    payload = build_payload(
+        agent_message,
+        task="chat",
+        snapshot=context(clock.now(repo), repo),
+        session_id=session_id,
+        turn_id=turn_id,
+        memory_context=memory_context,
+        conversation_id=conversation_id,
+    )
+
+    def generate() -> Iterator[dict[str, Any]]:
+        chunks: list[str] = []
+        try:
+            for delta in agent_engine.stream(payload, session_id=session_id):
+                if not isinstance(delta, str) or not delta:
+                    continue
+                chunks.append(delta)
+                yield {"type": "delta", "text": delta}
+            reply = "".join(chunks).strip()
+            if not reply:
+                raise ServiceUnavailable("The agent returned an empty reply — please try again.")
+            _store_message("assistant", reply, repo, conversation_id=conversation_id)
+            memory_service.record_turn("assistant", reply, session_id=session_id, idempotency_key=f"{session_id}:{turn_id}:assistant")
+            yield {"type": "done", "reply": reply, "conversationId": conversation_id}
+        except Exception as exc:  # noqa: BLE001
+            detail = str(getattr(exc, "detail", "") or "") or "The agent couldn't complete that turn — please try again."
+            yield {"type": "error", "detail": detail}
+
+    return generate()
 
 
 def summary(store: Repo | None = None) -> dict[str, Any]:

@@ -73,6 +73,57 @@ async function req<T>(path: string, init?: RequestInit, schema?: ZodType): Promi
 const list = <T extends ZodType>(item: T) => item.array() as unknown as ZodType
 
 /** Authenticated binary download (exports carry the bearer token, unlike a plain <a href>). */
+type AgentStreamEvent = { type?: string; text?: string; reply?: string; detail?: string; conversationId?: string }
+
+async function streamSSE(
+  path: string,
+  body: unknown,
+  onEvent: (event: AgentStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(path, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  if (!res.ok) throw new Error(await errorDetail(res))
+  const handleLine = (line: string) => {
+    const clean = line.replace(/\r$/, '')
+    if (!clean.startsWith('data:')) return
+    const raw = clean.slice(5).trim()
+    if (!raw || raw === '[DONE]') return
+    try {
+      const event = JSON.parse(raw) as AgentStreamEvent
+      if (event && typeof event === 'object') onEvent(event)
+    } catch {
+      /* ignore keep-alive/comment frames */
+    }
+  }
+  if (!res.body) {
+    const text = await res.text()
+    for (const line of text.split('\n')) handleLine(line)
+    return
+  }
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let newline = buffer.indexOf('\n')
+    while (newline >= 0) {
+      handleLine(buffer.slice(0, newline))
+      buffer = buffer.slice(newline + 1)
+      newline = buffer.indexOf('\n')
+    }
+  }
+  buffer += decoder.decode()
+  for (const line of buffer.split('\n')) handleLine(line)
+}
+
 async function reqBlob(path: string): Promise<Blob> {
   const res = await transportFetch(BASE + path, {})
   if (!res.ok) throw new Error(await errorDetail(res))
@@ -279,6 +330,37 @@ export const api = {
     if (insightContext) body.insightContext = insightContext
     if (conversationId) body.conversationId = conversationId
     return req<AgentChat>('/api/agent/chat', { method: 'POST', body: JSON.stringify(body) }, AgentChatSchema)
+  },
+  agentChatStream: async (
+    message: string,
+    insightContext: string | undefined,
+    conversationId: string | undefined,
+    onDelta: (text: string) => void,
+    signal?: AbortSignal,
+  ): Promise<AgentChat> => {
+    const body: Record<string, string> = { message }
+    if (insightContext) body.insightContext = insightContext
+    if (conversationId) body.conversationId = conversationId
+    let reply = ''
+    let failure = ''
+    await streamSSE(
+      '/api/agent/chat/stream',
+      body,
+      (event) => {
+        if (event.type === 'delta' && typeof event.text === 'string') {
+          reply += event.text
+          onDelta(event.text)
+        } else if (event.type === 'done' && typeof event.reply === 'string') {
+          reply = event.reply
+        } else if (event.type === 'error') {
+          failure = typeof event.detail === 'string' ? event.detail : "The agent couldn't complete that turn — please try again."
+        }
+      },
+      signal,
+    )
+    if (failure) throw new Error(failure)
+    if (!reply.trim()) throw new Error('The agent returned an empty reply — please try again.')
+    return { reply, mode: 'llm' }
   },
   agentSummary: () => req<AgentSummary>('/api/agent/summary', { method: 'POST' }, AgentSummarySchema),
   agentInsight: (surface: string, entityId?: string, date?: string) => {

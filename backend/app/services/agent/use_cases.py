@@ -7,7 +7,7 @@ from typing import Any
 from ...clock import Clock
 from ...repository import Repo
 from .audit import tool_calls as _tool_calls
-from .chat import chat as _chat, history_payload as _history_payload, status as _status, summary as _summary
+from .chat import chat as _chat, chat_stream as _chat_stream, history_payload as _history_payload, status as _status, summary as _summary
 from .context import context
 from .insight import surface_insight
 from .memory import (
@@ -26,6 +26,9 @@ class AgentUseCases:
 
     def chat(self, message: str, insight_context: str | None = None, conversation_id: str | None = None) -> dict[str, Any]:
         return _chat(message, insight_context=insight_context, store=self.repo, conversation_id=conversation_id)
+
+    def chat_stream(self, message: str, insight_context: str | None = None, conversation_id: str | None = None):
+        return _chat_stream(message, insight_context=insight_context, store=self.repo, conversation_id=conversation_id)
 
     def summary(self) -> dict[str, Any]:
         return _summary(store=self.repo)
