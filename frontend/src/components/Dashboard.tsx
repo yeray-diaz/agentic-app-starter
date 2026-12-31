@@ -270,7 +270,9 @@ export function Dashboard() {
               <ProposalCards onDecided={refresh} refreshKeys={['items']} noticeFor={(p, approved) => `${approved ? 'Approved' : 'Rejected'} “${p.title}”.`} />
             </div>
           </section>
-          <AgentPanel />
+          <div className="hidden md:block">
+            <AgentPanel />
+          </div>
           {/* scaffold:agent:end */}
         </div>
       </main>

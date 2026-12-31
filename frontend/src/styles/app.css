@@ -298,3 +298,13 @@ select.input option {
   margin-left: 1px;
   animation: stream-caret-blink 1s steps(2, start) infinite;
 }
+
+/* ---------- mobile layout (<768px) ---------- */
+@media (max-width: 767px) {
+  .app-page {
+    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+.agent-standalone [data-testid="agent-panel"] {
+  margin-top: 0;
+}
