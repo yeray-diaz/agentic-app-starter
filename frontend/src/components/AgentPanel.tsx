@@ -3,6 +3,7 @@ import { api, type AgentConversation, type AgentInsight, type AgentMessage, type
 import { track } from '~/lib/analytics' // scaffold:analytics
 import { formatApiError } from '~/lib/errors'
 import { invalidateQueries, useQuery } from '~/lib/query'
+import { createSmoothStream } from '~/lib/smoothStream'
 
 function sortConversations(items: AgentConversation[]): AgentConversation[] {
   return [...items].sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')))
@@ -149,20 +150,26 @@ export function AgentPanel() {
     setError('')
     setSending(true)
     setStreamingReplyId(null)
-    let receivedDelta = false
-    try {
-      const res = await api.agentChatStream(message, insightContext, targetConversationId, (delta) => {
-        if (!delta || activeIdRef.current !== targetConversationId) return
-        if (!receivedDelta) {
-          receivedDelta = true
+    let displayed = false
+    const stream = createSmoothStream(
+      (piece, first) => {
+        if (activeIdRef.current !== targetConversationId) return
+        if (first) {
+          displayed = true
           setStreamingReplyId(replyId)
-          setMessages((m) => [...m, { id: replyId, role: 'assistant', text: delta, ts: new Date().toISOString() }])
+          setMessages((m) => [...m, { id: replyId, role: 'assistant', text: piece, ts: new Date().toISOString() }])
         } else {
-          setMessages((m) => m.map((item) => (item.id === replyId ? { ...item, text: `${item.text}${delta}` } : item)))
+          setMessages((m) => m.map((item) => (item.id === replyId ? { ...item, text: `${item.text}${piece}` } : item)))
         }
-      })
+      },
+      () => activeIdRef.current === targetConversationId,
+    )
+    try {
+      const res = await api.agentChatStream(message, insightContext, targetConversationId, stream.push)
+      await stream.finish()
+      track('agent_message_sent') // scaffold:analytics
       if (activeIdRef.current === targetConversationId) {
-        if (receivedDelta) {
+        if (displayed) {
           setMessages((m) => m.map((item) => (item.id === replyId ? { ...item, text: res.reply } : item)))
         } else {
           setMessages((m) => [...m, { id: replyId, role: 'assistant', text: res.reply, ts: new Date().toISOString() }])
@@ -172,12 +179,14 @@ export function AgentPanel() {
       reloadConversations()
       invalidateQueries('agent-insight')
     } catch (e) {
+      stream.cancel()
       setError(formatApiError(e))
       if (activeIdRef.current === targetConversationId) {
         setMessages((m) => m.filter((item) => item.id !== tempId && item.id !== replyId))
       }
       invalidateQueries(`agent-conversation:${targetConversationId}`)
     } finally {
+      stream.cancel()
       setSending(false)
       setStreamingReplyId(null)
     }
